@@ -27,7 +27,8 @@ import html
 import re
 import time
 import unicodedata
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
+from functools import lru_cache
 from typing import Any, Optional
 
 try:
@@ -97,14 +98,33 @@ _ALINEA_UNIQUE_RE = re.compile(
 )
 
 
+_SPACES_HORIZONTAL_RE = re.compile(r"[ \t]+")
+_NON_ALNUM_ASCII_RE = re.compile(r"[^a-z0-9]+")
+_WHITESPACE_RE = re.compile(r"\s+")
+_NON_WORD_RE = re.compile(r"\W+")
+_ART_PREFIX_RE = re.compile(r"^(?:article|art\.?)\s*", re.IGNORECASE)
+_ART_CLEAN_HEAD_RE = re.compile(r"^(?:ARTICLE|ART\.)\s+", re.IGNORECASE)
+_ART_CLEAN_WORD_ART_RE = re.compile(r"\bART\.\s+", re.IGNORECASE)
+_ART_CLEAN_WORD_ARTICLE_RE = re.compile(r"\bARTICLE\s+", re.IGNORECASE)
+_ART_POSITION_PREFIX_RE = re.compile(r"^(?:avant|apr[eè]s|titre|intitul[eé])\b", re.IGNORECASE)
+_SUPPR_ART_EXACT_RE = re.compile(
+    r"\b(?:cet\s+article|l['\u2019\s]*article(?:\s+(?:premier|1er|unique|\d+))?)\s+est\s+supprim[eé]\b"
+)
+
+
 def nettoyer_dispositif(raw_text: Any) -> str:
     """Nettoie les balises HTML, entités XML et espaces insécables d'un dispositif."""
     if not raw_text:
         return ""
-    s = _strip_html(str(raw_text))
-    s = html.unescape(s)
-    s = s.replace("\xa0", " ").replace("\u202f", " ").replace("&#160;", " ")
-    s = re.sub(r"[ \t]+", " ", s)
+    s = str(raw_text)
+    if "<" in s or "&" in s:
+        s = _strip_html(s)
+        if "&" in s:
+            s = html.unescape(s)
+        s = s.replace("&#160;", " ")
+    s = s.replace("\xa0", " ").replace("\u202f", " ")
+    if "\t" in s or "  " in s:
+        s = _SPACES_HORIZONTAL_RE.sub(" ", s)
     return s.strip()
 
 
@@ -118,8 +138,8 @@ def normaliser_fond_textuel(dispositif_propre: str) -> str:
     sans_intro = _CHAPEAU_INTRO_RE.sub("", dispositif_propre.strip())
     nfkd = unicodedata.normalize("NFKD", sans_intro or dispositif_propre)
     ascii_str = nfkd.encode("ascii", "ignore").decode("ascii").lower()
-    clean = re.sub(r"[^a-z0-9]+", " ", ascii_str)
-    return re.sub(r"\s+", " ", clean).strip()
+    clean = _NON_ALNUM_ASCII_RE.sub(" ", ascii_str)
+    return _WHITESPACE_RE.sub(" ", clean).strip()
 
 
 def empreinte_dispositif(dispositif_propre: str) -> str:
@@ -130,16 +150,38 @@ def empreinte_dispositif(dispositif_propre: str) -> str:
 def similarite_levenshtein(s1: str, s2: str) -> float:
     """
     Calcule le ratio de similarité normalisé [0.0, 1.0] entre deux chaînes.
-    Court-circuite en O(1) si l'écart de longueur dépasse 2 %.
+    Court-circuite en O(1) si l'écart de longueur dépasse 2,5 %, puis élague
+    préfixe et suffixe communs pour éviter le coût de `SequenceMatcher` sur les chaînes quasi-identiques.
     """
     if not s1 or not s2:
         return 0.0
     if s1 == s2:
         return 1.0
     l1, l2 = len(s1), len(s2)
-    max_len = max(l1, l2)
+    max_len = l1 if l1 >= l2 else l2
     if abs(l1 - l2) / max_len > 0.025:
         return 0.0
+
+    min_l = l1 if l1 <= l2 else l2
+    p = 0
+    while p + 16 <= min_l and s1[p : p + 16] == s2[p : p + 16]:
+        p += 16
+    while p < min_l and s1[p] == s2[p]:
+        p += 1
+    rem = min_l - p
+    q = 0
+    while q + 16 <= rem and s1[l1 - q - 16 : l1 - q] == s2[l2 - q - 16 : l2 - q]:
+        q += 16
+    while q < rem and s1[l1 - 1 - q] == s2[l2 - 1 - q]:
+        q += 1
+
+    lm1 = l1 - p - q
+    lm2 = l2 - p - q
+    if lm1 == 0 or lm2 == 0 or (lm1 == 1 and lm2 == 1):
+        return (2.0 * (p + q)) / (l1 + l2)
+    if lm1 <= 32 and lm2 <= 32:
+        m_mid = sum(b.size for b in difflib.SequenceMatcher(None, s1[p : l1 - q], s2[p : l2 - q]).get_matching_blocks())
+        return (2.0 * (p + q + m_mid)) / (l1 + l2)
     return difflib.SequenceMatcher(None, s1, s2).ratio()
 
 
@@ -180,14 +222,27 @@ def extraire_plage_alineas(dispositif_propre: str, alinea_num_chapeau: Optional[
     return alineas
 
 
+@lru_cache(maxsize=4096)
 def _slug_article(article_code: str) -> str:
     """Convertit un code d'article ('PREMIER', '3 BIS', '12') en identifiant slug ('art1', 'art3bis', 'art12')."""
     s = unicodedata.normalize("NFKD", str(article_code or "global")).encode("ascii", "ignore").decode("ascii").lower()
-    s = re.sub(r"^(?:article|art\.?)\s*", "", s).strip()
+    s = _ART_PREFIX_RE.sub("", s).strip()
     if s in ("premier", "1er", "1"):
         return "art1"
-    slug = re.sub(r"[^a-z0-9]+", "", s)
+    slug = _NON_ALNUM_ASCII_RE.sub("", s)
     return f"art{slug}" if slug else "artglobal"
+
+
+@lru_cache(maxsize=4096)
+def _parse_code_article_raw(raw_art_str: str) -> tuple[str, str]:
+    """Normalise et met en cache le couple `(code_court, titre_complet)` d'un article."""
+    clean = _ART_CLEAN_HEAD_RE.sub("", raw_art_str.strip())
+    clean = _ART_CLEAN_WORD_ART_RE.sub("", clean)
+    clean = _ART_CLEAN_WORD_ARTICLE_RE.sub("", clean)
+    code_court = clean.strip() or raw_art_str.strip() or "Non spécifié"
+    if _ART_POSITION_PREFIX_RE.match(code_court):
+        return code_court, code_court
+    return code_court, f"Article {code_court}"
 
 
 def _extraire_code_article(am: dict[str, Any]) -> tuple[str, str]:
@@ -205,18 +260,7 @@ def _extraire_code_article(am: dict[str, Any]) -> tuple[str, str]:
         raw_art = div.get("articleDesignationCourte") or div.get("titre") or ""
     if not raw_art:
         raw_art = am.get("article_vise") or am.get("article") or inner.get("article") or ""
-
-    clean = re.sub(r"^(?:ARTICLE|ART\.)\s+", "", str(raw_art).strip(), flags=re.IGNORECASE)
-    clean = re.sub(r"\bART\.\s+", "", clean, flags=re.IGNORECASE)
-    clean = re.sub(r"\bARTICLE\s+", "", clean, flags=re.IGNORECASE)
-    code_court = clean.strip() or str(raw_art).strip() or "Non spécifié"
-
-    if re.match(r"^(?:avant|apr[eè]s|titre|intitul[eé])\b", code_court, flags=re.IGNORECASE):
-        titre_complet = code_court
-    else:
-        titre_complet = f"Article {code_court}"
-
-    return code_court, titre_complet
+    return _parse_code_article_raw(str(raw_art))
 
 
 def _extraire_uid_et_numero(am: dict[str, Any], index: int) -> tuple[str, str]:
@@ -267,7 +311,7 @@ def _est_suppression_article(disp: str, chapeau: Any) -> bool:
         "supprimer cet article" in low
         or "supprimer l'article" in low
         or "supprimer l\u2019article" in low
-        or re.search(r"\b(?:cet\s+article|l['\u2019\s]*article(?:\s+(?:premier|1er|unique|\d+))?)\s+est\s+supprim[eé]\b", low)
+        or _SUPPR_ART_EXACT_RE.search(low)
     ):
         return True
     return bool(chapeau.verbe_action == "SUPPRIMER" and chapeau.cible_type == "Article entier")
@@ -284,6 +328,152 @@ def _est_redaction_globale_article(disp: str, chapeau: Any) -> bool:
     ):
         return True
     return bool(chapeau.verbe_action == "REDIGER_AINSI" and chapeau.cible_type == "Article entier")
+
+
+_MIN_LEVENSHTEIN_LEN = 25
+_LEVENSHTEIN_EXACT_GROUP_LIMIT = 64
+_LEVENSHTEIN_NEIGHBOR_WINDOW = 16
+
+
+def _merge_near_identical_single_keys(fp_buckets: dict[str, list[dict[str, Any]]]) -> None:
+    """
+    Fusionne les buckets unitaires quasi-identiques (Levenshtein > 0.98) sans boucle O(K²) :
+      1. Fusion O(N) par clé exacte `(frozenset(alineas), fond_norm)` non vide.
+      2. Pour `len(fond_norm) >= 25`, regroupement par alinéas et comparaison directe si K <= 64,
+         ou voisinage double-tri (préfixe + suffixe, fenêtre W = 16) si K > 64.
+    """
+    single_keys = [k for k, v in fp_buckets.items() if len(v) == 1]
+    if len(single_keys) < 2:
+        return
+
+    merged_into: dict[str, str] = {}
+    by_exact_fond: dict[tuple[frozenset[int], str], list[str]] = defaultdict(list)
+    al_frozen: dict[str, frozenset[int]] = {}
+
+    for k in single_keys:
+        it = fp_buckets[k][0]
+        fs = frozenset(it["alineas"])
+        al_frozen[k] = fs
+        fn = it["fond_norm"]
+        if fn:
+            by_exact_fond[(fs, fn)].append(k)
+
+    for group in by_exact_fond.values():
+        if len(group) < 2:
+            continue
+        k1 = group[0]
+        bucket1 = fp_buckets[k1]
+        for k2 in group[1:]:
+            bucket1.append(fp_buckets[k2][0])
+            merged_into[k2] = k1
+
+    by_alineas: dict[frozenset[int], list[str]] = defaultdict(list)
+    for k in single_keys:
+        if k in merged_into:
+            continue
+        if len(fp_buckets[k][0]["fond_norm"]) >= _MIN_LEVENSHTEIN_LEN:
+            by_alineas[al_frozen[k]].append(k)
+
+    def _try_merge(
+        k1: str,
+        k2: str,
+        masks: dict[str, int],
+        bigrams: dict[str, frozenset[str]],
+    ) -> None:
+        it1 = fp_buckets[k1][0]
+        it2 = fp_buckets[k2][0]
+        fn1, fn2 = it1["fond_norm"], it2["fond_norm"]
+        l1, l2 = len(fn1), len(fn2)
+        if l1 == l2 and l1 <= 50:
+            return
+        max_l = l1 if l1 >= l2 else l2
+        if abs(l1 - l2) / max_l > 0.025:
+            return
+        sum_l = l1 + l2
+        # Bornes mathématiques exactes avant d'instancier difflib.SequenceMatcher
+        if (masks[k1] ^ masks[k2]).bit_count() * 50 >= sum_l:
+            return
+        if len(bigrams[k1] - bigrams[k2]) * 25 >= sum_l:
+            return
+        if similarite_levenshtein(fn1, fn2) > 0.98:
+            fp_buckets[k1].append(it2)
+            merged_into[k2] = k1
+
+    for group_keys in by_alineas.values():
+        n_grp = len(group_keys)
+        if n_grp < 2:
+            continue
+        masks: dict[str, int] = {}
+        bigrams: dict[str, frozenset[str]] = {}
+        for k in group_keys:
+            fn = fp_buckets[k][0]["fond_norm"]
+            m = 0
+            for ch in fn:
+                m |= 1 << ord(ch)
+            masks[k] = m
+            bigrams[k] = frozenset(fn[i : i + 2] for i in range(len(fn) - 1))
+
+        if n_grp <= _LEVENSHTEIN_EXACT_GROUP_LIMIT:
+            for i_k in range(n_grp):
+                k1 = group_keys[i_k]
+                if k1 in merged_into:
+                    continue
+                for j_k in range(i_k + 1, n_grp):
+                    k2 = group_keys[j_k]
+                    if k2 in merged_into:
+                        continue
+                    _try_merge(k1, k2, masks, bigrams)
+        else:
+            by_prefix = sorted(group_keys, key=lambda k: fp_buckets[k][0]["fond_norm"])
+            by_suffix = sorted(group_keys, key=lambda k: fp_buckets[k][0]["fond_norm"][::-1])
+            for ordered in (by_prefix, by_suffix):
+                for pos, k1 in enumerate(ordered):
+                    if k1 in merged_into:
+                        continue
+                    limit = min(n_grp, pos + 1 + _LEVENSHTEIN_NEIGHBOR_WINDOW)
+                    for j in range(pos + 1, limit):
+                        k2 = ordered[j]
+                        if k2 in merged_into:
+                            continue
+                        _try_merge(k1, k2, masks, bigrams)
+
+    for k2 in merged_into:
+        del fp_buckets[k2]
+
+
+def _build_alinea_reps(non_empty: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
+    """
+    Construit un index inversé compact par alinéa dans l'ordre `non_empty`.
+    En conservant au plus 2 occurrences par `fp` et par `numero` (soit <= 5 items par alinéa),
+    le principe des tiroirs garantit la découverte exacte du premier concurrent valide
+    en O(|alineas|) au lieu de O(M) par amendement.
+    """
+    alinea_reps: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    fp_counts: dict[int, dict[str, int]] = defaultdict(dict)
+    num_counts: dict[int, dict[str, int]] = defaultdict(dict)
+    seen_pairs: dict[int, set[tuple[str, str]]] = defaultdict(set)
+
+    for x in non_empty:
+        als = x["alineas"]
+        if not als:
+            continue
+        x_num = x["numero"]
+        x_fp = x["fp"]
+        pair = (x_num, x_fp)
+        for al in als:
+            reps = alinea_reps[al]
+            if len(reps) >= 5 or pair in seen_pairs[al]:
+                continue
+            f_cnt = fp_counts[al].get(x_fp, 0)
+            n_cnt = num_counts[al].get(x_num, 0)
+            if f_cnt >= 2 or n_cnt >= 2:
+                continue
+            reps.append(x)
+            seen_pairs[al].add(pair)
+            fp_counts[al][x_fp] = f_cnt + 1
+            num_counts[al][x_num] = n_cnt + 1
+
+    return alinea_reps
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -320,7 +510,7 @@ def classer_par_regles(
         art_code, art_titre = _extraire_code_article(raw)
         disp = _extraire_dispositif(raw)
 
-        is_empty = not bool(disp) or len(re.sub(r"\W+", "", disp)) < 8
+        is_empty = not bool(disp) or len(_NON_WORD_RE.sub("", disp)) < 8
         if not is_empty:
             chapeau = parse_chapeau(disp)
             audit_40 = auditer_recevabilite_art40(disp, raw)
@@ -410,23 +600,7 @@ def classer_par_regles(
             fp_buckets[it["fp"]].append(it)
 
         # 1c. Rapprochement par Levenshtein > 0.98 entre buckets unitaires de même alinéa
-        single_keys = [k for k, v in fp_buckets.items() if len(v) == 1]
-        merged_into: dict[str, str] = {}
-        for i_k in range(len(single_keys)):
-            k1 = single_keys[i_k]
-            if k1 in merged_into:
-                continue
-            it1 = fp_buckets[k1][0]
-            for j_k in range(i_k + 1, len(single_keys)):
-                k2 = single_keys[j_k]
-                if k2 in merged_into:
-                    continue
-                it2 = fp_buckets[k2][0]
-                if it1["alineas"] == it2["alineas"] and similarite_levenshtein(it1["fond_norm"], it2["fond_norm"]) > 0.98:
-                    fp_buckets[k1].append(it2)
-                    merged_into[k2] = k1
-        for k2 in merged_into:
-            del fp_buckets[k2]
+        _merge_near_identical_single_keys(fp_buckets)
 
         # Attribution du statut Identique aux grappes de taille >= 2
         for fp_hash, cluster in fp_buckets.items():
@@ -487,10 +661,30 @@ def classer_par_regles(
             suppr_art_list = [it for it in non_empty if it["is_suppr_art"]]
             redac_glob_list = [it for it in non_empty if it["is_redac_glob"]]
 
+            ne0: Optional[dict[str, Any]] = None
+            ne1: Optional[dict[str, Any]] = None
+            rb0: Optional[dict[str, Any]] = None
+            rb1: Optional[dict[str, Any]] = None
+            for x in non_empty:
+                x_num = x["numero"]
+                if ne0 is None:
+                    ne0 = x
+                elif ne1 is None and x_num != ne0["numero"]:
+                    ne1 = x
+                if x["is_redac_glob"] or x["is_suppr_art"] or x["alineas"]:
+                    if rb0 is None:
+                        rb0 = x
+                    elif rb1 is None and x_num != rb0["numero"]:
+                        rb1 = x
+                if ne1 is not None and rb1 is not None:
+                    break
+
+            alinea_reps = _build_alinea_reps(non_empty)
+
             for it in unresolved:
                 # Règle A : Suppression totale d'article en présence d'autres amendements sur l'article
                 if it["is_suppr_art"] and len(non_empty) > 1:
-                    concurrent = next((x for x in non_empty if x["numero"] != it["numero"]), None)
+                    concurrent = (ne0 if ne0["numero"] != it["numero"] else ne1) if ne0 is not None else None
                     cible_num = concurrent["numero"] if concurrent else None
                     it["statut"] = "Discussion commune"
                     it["cible_numero"] = cible_num
@@ -504,10 +698,11 @@ def classer_par_regles(
 
                 # Règle B : Réécriture globale d'article vs autres amendements de l'article
                 if it["is_redac_glob"] and len(non_empty) > 1:
-                    concurrent = next(
-                        (x for x in non_empty if x["numero"] != it["numero"] and (x["is_redac_glob"] or x["is_suppr_art"] or x["alineas"])),
-                        next((x for x in non_empty if x["numero"] != it["numero"]), None),
-                    )
+                    concurrent = None
+                    if rb0 is not None:
+                        concurrent = rb0 if rb0["numero"] != it["numero"] else rb1
+                    if concurrent is None and ne0 is not None:
+                        concurrent = ne0 if ne0["numero"] != it["numero"] else ne1
                     cible_num = concurrent["numero"] if concurrent else None
                     it["statut"] = "Discussion commune"
                     it["cible_numero"] = cible_num
@@ -517,14 +712,18 @@ def classer_par_regles(
 
                 # Règle C & D : Collision stricte d'alinéa ou collision de plage d'alinéas
                 if it["alineas"]:
-                    concurrents_alinea = [
-                        x for x in non_empty
-                        if x["numero"] != it["numero"]
-                        and x["fp"] != it["fp"]
-                        and bool(it["alineas"] & x["alineas"])
-                    ]
-                    if concurrents_alinea:
-                        cible = concurrents_alinea[0]
+                    cible = None
+                    best_idx: Optional[int] = None
+                    it_num = it["numero"]
+                    it_fp = it["fp"]
+                    for al in it["alineas"]:
+                        for x in alinea_reps.get(al, ()):
+                            if x["numero"] != it_num and x["fp"] != it_fp:
+                                if best_idx is None or x["idx"] < best_idx:
+                                    best_idx = x["idx"]
+                                    cible = x
+                                break
+                    if cible is not None:
                         common_al = min(it["alineas"] & cible["alineas"])
                         it["statut"] = "Discussion commune"
                         it["cible_numero"] = cible["numero"]
@@ -566,9 +765,11 @@ def classer_par_regles(
         dc_items = [it for it in art_items if it["statut"] == "Discussion commune"]
         if dc_items:
             adj: dict[str, set[str]] = defaultdict(set)
+            dc_by_num: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for it in dc_items:
                 n1 = it["numero"]
                 n2 = it["cible_numero"]
+                dc_by_num[n1].append(it)
                 adj[n1].add(n1)
                 if n2:
                     adj[n1].add(n2)
@@ -580,28 +781,27 @@ def classer_par_regles(
                 n = it["numero"]
                 if n in visited:
                     continue
-                queue = [n]
+                visited.add(n)
+                queue = deque([n])
                 comp: list[str] = []
                 while queue:
-                    curr = queue.pop(0)
-                    if curr in visited:
-                        continue
-                    visited.add(curr)
+                    curr = queue.popleft()
                     comp.append(curr)
-                    for nxt in adj.get(curr, set()):
+                    for nxt in adj.get(curr, ()):
                         if nxt not in visited:
+                            visited.add(nxt)
                             queue.append(nxt)
 
                 # Nommage sémantique du groupe de conflit
-                comp_dc_items = [x for x in dc_items if x["numero"] in comp]
+                comp_dc_items = [x for num in comp for x in dc_by_num.get(num, ())]
                 if any(x["is_suppr_art"] for x in comp_dc_items):
                     gid = f"dc_{art_slug}_suppr"
                 elif any(x["is_redac_glob"] for x in comp_dc_items):
                     gid = f"dc_{art_slug}_global"
                 else:
-                    all_als = sorted({al for x in comp_dc_items for al in x["alineas"]})
-                    if all_als:
-                        gid = f"dc_{art_slug}_al_{all_als[0]}"
+                    min_al = min((al for x in comp_dc_items for al in x["alineas"]), default=None)
+                    if min_al is not None:
+                        gid = f"dc_{art_slug}_al_{min_al}"
                     else:
                         head_clean = re.sub(r"[^a-z0-9]+", "", comp[0].lower())
                         gid = f"dc_{art_slug}_{head_clean}"
@@ -617,11 +817,14 @@ def classer_par_regles(
     # ── Passe 2bis : Détection des Amendements Tombants (Chute par ricochet) ──
     for art_code, art_items in by_article.items():
         suppr_numeros = [it["numero"] for it in art_items if it["is_suppr_art"] and not it["is_empty"]]
+        alerte_tombant_msg = (
+            f"⚠️ Tombe si adoption de {', '.join(suppr_numeros)}" if suppr_numeros else None
+        )
         for it in art_items:
-            if suppr_numeros and not it["is_suppr_art"] and not it["is_empty"]:
+            if alerte_tombant_msg is not None and not it["is_suppr_art"] and not it["is_empty"]:
                 it["tombe_si_adoption_de"] = list(suppr_numeros)
                 it["tombe_si_adoption"] = True
-                it["alerte_tombant"] = f"⚠️ Tombe si adoption de {', '.join(suppr_numeros)}"
+                it["alerte_tombant"] = alerte_tombant_msg
             else:
                 it["tombe_si_adoption_de"] = []
                 it["tombe_si_adoption"] = False

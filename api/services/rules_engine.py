@@ -45,9 +45,21 @@ except ModuleNotFoundError:
     )
 
 try:
-    from api.services.rag_store import DEFAULT_DB_PATH, PersistentRAGStore, _tokenize_lexical, resolve_sqlite_db_path
+    from api.services.rag_store import (
+        DEFAULT_DB_PATH,
+        PersistentRAGStore,
+        _tokenize_lexical,
+        enable_sqlite_wal,
+        resolve_sqlite_db_path,
+    )
 except ModuleNotFoundError:
-    from services.rag_store import DEFAULT_DB_PATH, PersistentRAGStore, _tokenize_lexical, resolve_sqlite_db_path  # type: ignore
+    from services.rag_store import (  # type: ignore
+        DEFAULT_DB_PATH,
+        PersistentRAGStore,
+        _tokenize_lexical,
+        enable_sqlite_wal,
+        resolve_sqlite_db_path,
+    )
 
 
 PRIORITE_ART98_LABELS: dict[int, str] = {
@@ -208,6 +220,15 @@ def compute_art98_priority(dispositif: str) -> tuple[int, str]:
     return 5, PRIORITE_ART98_LABELS[5]
 
 
+_EVAL_EXCLUDED_RULE_IDS = frozenset({
+    "IRR-ART40-001",
+    "IRR-ART40-002",
+    "IRR-ART45-001",
+    "IRR-ART98-001",
+    "IRR-DDHC6-001",
+})
+
+
 class LegislativeRulesEngine:
     """Gestionnaire SQLite et moteur d'évaluation des 384 règles d'irrecevabilité."""
 
@@ -223,9 +244,16 @@ class LegislativeRulesEngine:
         else:
             resolved = resolve_sqlite_db_path()
         self.db_path = resolved
+        self._rules_cache: Optional[list[dict[str, Any]]] = None
+        self._eval_rules_cache: Optional[list[dict[str, Any]]] = None
         self._init_db()
         if auto_seed:
             self.ensure_default_seed()
+
+    def invalidate_cache(self) -> None:
+        """Invalide le cache mémoire des règles afin de forcer un rechargement SQLite."""
+        self._rules_cache = None
+        self._eval_rules_cache = None
 
     def ensure_default_seed(self) -> int:
         """Pré-charge le socle de règles fondamentales si la table est vide."""
@@ -240,6 +268,7 @@ class LegislativeRulesEngine:
 
     def _init_db(self) -> None:
         with self._connect() as conn:
+            enable_sqlite_wal(conn, self.db_path)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS legislative_rules (
@@ -263,17 +292,44 @@ class LegislativeRulesEngine:
             return int(row["cnt"]) if row else 0
 
     def list_rules(self) -> list[dict[str, Any]]:
-        with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM legislative_rules ORDER BY rule_id").fetchall()
-            out = []
-            for r in rows:
-                d = dict(r)
-                try:
-                    d["mots_cles_declencheurs"] = json.loads(d.get("mots_cles_declencheurs") or "[]")
-                except Exception:
-                    d["mots_cles_declencheurs"] = []
-                out.append(d)
-            return out
+        if self._rules_cache is None:
+            with self._connect() as conn:
+                rows = conn.execute("SELECT * FROM legislative_rules ORDER BY rule_id").fetchall()
+                loaded: list[dict[str, Any]] = []
+                for r in rows:
+                    d = dict(r)
+                    try:
+                        d["mots_cles_declencheurs"] = json.loads(d.get("mots_cles_declencheurs") or "[]")
+                    except Exception:
+                        d["mots_cles_declencheurs"] = []
+                    loaded.append(d)
+                self._rules_cache = loaded
+        return [
+            dict(r, mots_cles_declencheurs=list(r["mots_cles_declencheurs"]))
+            for r in self._rules_cache
+        ]
+
+    def _get_eval_rules(self) -> list[dict[str, Any]]:
+        """Retourne les règles personnalisées prêtes pour l'évaluation (déclencheurs pré-calculés)."""
+        if self._eval_rules_cache is None:
+            if self._rules_cache is None:
+                self.list_rules()
+            eval_rules: list[dict[str, Any]] = []
+            for r in self._rules_cache or ():
+                r_id = r["rule_id"]
+                if r_id in _EVAL_EXCLUDED_RULE_IDS:
+                    continue
+                triggers = r.get("mots_cles_declencheurs") or []
+                eval_rules.append({
+                    "rule_id": r_id,
+                    "code_article": r["code_article"],
+                    "severite": r["severite"],
+                    "titre": r["titre"],
+                    "description": r["description"],
+                    "triggers": tuple((kw, kw.lower()) for kw in triggers if kw),
+                })
+            self._eval_rules_cache = eval_rules
+        return self._eval_rules_cache
 
     def ingest_rules(self, payload_data: list[dict[str, Any]] | str) -> int:
         """
@@ -346,6 +402,7 @@ class LegislativeRulesEngine:
                 )
                 inserted += 1
             conn.commit()
+        self.invalidate_cache()
         return inserted
 
     def evaluate_amendment(
@@ -421,12 +478,11 @@ class LegislativeRulesEngine:
 
         # 5. Vérification des règles personnalisées du catalogue (384 règles)
         existing_ids = {v["rule_id"] for v in violations}
-        for rule in self.list_rules():
+        for rule in self._get_eval_rules():
             r_id = rule["rule_id"]
-            if r_id in existing_ids or r_id in ("IRR-ART40-001", "IRR-ART40-002", "IRR-ART45-001", "IRR-ART98-001", "IRR-DDHC6-001"):
+            if r_id in existing_ids:
                 continue
-            triggers = rule.get("mots_cles_declencheurs") or []
-            matched_triggers = [kw for kw in triggers if kw and kw.lower() in low_am]
+            matched_triggers = [kw for kw, kw_low in rule["triggers"] if kw_low in low_am]
             if matched_triggers:
                 violations.append({
                     "rule_id": r_id,

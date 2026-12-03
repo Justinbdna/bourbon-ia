@@ -24,9 +24,19 @@ from pathlib import Path
 from typing import Any, Optional
 
 try:
-    from api.services.rag_store import DEFAULT_DB_PATH, _tokenize_lexical, resolve_sqlite_db_path
+    from api.services.rag_store import (
+        DEFAULT_DB_PATH,
+        _tokenize_lexical,
+        enable_sqlite_wal,
+        resolve_sqlite_db_path,
+    )
 except ModuleNotFoundError:
-    from services.rag_store import DEFAULT_DB_PATH, _tokenize_lexical, resolve_sqlite_db_path  # type: ignore
+    from services.rag_store import (  # type: ignore
+        DEFAULT_DB_PATH,
+        _tokenize_lexical,
+        enable_sqlite_wal,
+        resolve_sqlite_db_path,
+    )
 
 
 DEFAULT_HATVP_DECLARATIONS: list[dict[str, Any]] = [
@@ -146,6 +156,7 @@ class HATVPGraphStore:
 
     def _init_db(self) -> None:
         with self._connect() as conn:
+            enable_sqlite_wal(conn, self.db_path)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS hatvp_declarations (

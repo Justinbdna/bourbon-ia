@@ -95,6 +95,35 @@ def resolve_sqlite_db_path(default_path: str | Path = "data/bourbon_rag.db") -> 
     except OSError:
         return VERCEL_FALLBACK_DB_PATH
 
+
+def enable_sqlite_wal(
+    conn: sqlite3.Connection,
+    db_path: str | Path,
+    *,
+    read_only: bool = False,
+) -> None:
+    """
+    Active le mode WAL (`PRAGMA journal_mode=WAL`, `PRAGMA synchronous=NORMAL`)
+    uniquement lorsque la base SQLite est accessible en écriture et non en mémoire.
+    """
+    if read_only:
+        return
+    path_str = str(db_path)
+    if not path_str or path_str == ":memory:" or path_str.startswith("file::memory:"):
+        return
+    path_obj = Path(path_str)
+    try:
+        if path_obj.exists():
+            if not os.access(path_obj, os.W_OK):
+                return
+        elif not os.access(path_obj.parent, os.W_OK):
+            return
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    except sqlite3.OperationalError:
+        pass
+
+
 DEFAULT_EMBEDDING_ENDPOINT = "http://localhost:1234/v1"
 DEFAULT_EMBEDDING_MODEL = "text-embedding-nomic-embed-text-v1.5"
 
@@ -255,6 +284,7 @@ class PersistentRAGStore:
 
     def _init_db(self) -> None:
         with self._connect() as conn:
+            enable_sqlite_wal(conn, self.db_path)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS rag_chunks (
