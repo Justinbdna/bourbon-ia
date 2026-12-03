@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import ImportPanel from './components/ImportPanel'
 import AmendmentTable from './components/AmendmentTable'
 import AmendmentDetail from './components/AmendmentDetail'
@@ -10,8 +10,14 @@ import AISettingsModal from './components/AISettingsModal'
 import ConsentModal from './components/ConsentModal'
 import DemoGuidee from './components/DemoGuidee'
 import { encrypt, decrypt } from './utils/crypto'
+import {
+  SESSION_STORAGE_KEY,
+  saveEncryptedSession,
+  loadEncryptedSession,
+  clearEncryptedSession,
+} from './utils/sessionStorage'
 
-const STORAGE_KEY = 'bourbon_session_amendments'
+const STORAGE_KEY = SESSION_STORAGE_KEY
 
 // Fournisseur d'IA au premier lancement (avant tout choix dans ⚙️ Réglages IA) :
 //  • poste local, réseau privé / intranet AN / serveur école → IA locale, mode souverain ;
@@ -51,7 +57,6 @@ export default function App() {
 
   const abortRef = useRef(false)
   const abortControllerRef = useRef(null)
-  const timerRef = useRef(null)
 
   const [aiSettings, setAiSettings] = useState({ provider: fournisseurIAParDefaut(), apiKey: '', localUrl: 'http://localhost:1234/v1' })
 
@@ -92,21 +97,23 @@ export default function App() {
   // ─── Restauration de session chiffrée ───
   useEffect(() => {
     if (!consentGiven) return
+    let cancelled = false
     async function restore() {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      if (!stored) return
+      const stored = await loadEncryptedSession(STORAGE_KEY)
+      if (!stored || cancelled) return
       try {
         const json = await decrypt(stored)
         const parsed = JSON.parse(json)
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (!cancelled && Array.isArray(parsed) && parsed.length > 0) {
           setAmendments(parsed)
         }
       } catch (e) {
         console.warn('Impossible de restaurer la session chiffrée (clé expirée ou données corrompues).', e)
-        localStorage.removeItem(STORAGE_KEY)
+        await clearEncryptedSession(STORAGE_KEY)
       }
     }
     restore()
+    return () => { cancelled = true }
   }, [consentGiven])
 
   // ─── Auto-save chiffré (debounce 3s pour éviter la saturation CPU pendant la classification) ───
@@ -117,10 +124,10 @@ export default function App() {
       try {
         const cipher = await encrypt(JSON.stringify(amendments))
         if (!cancelled) {
-          localStorage.setItem(STORAGE_KEY, cipher)
+          await saveEncryptedSession(STORAGE_KEY, cipher)
         }
       } catch (e) {
-        console.warn('Échec de l\'auto-save chiffré.', e)
+        console.warn("Échec de l'auto-save chiffré.", e)
       }
     }, 3000)
     return () => { cancelled = true; clearTimeout(debounceTimer) }
@@ -131,7 +138,6 @@ export default function App() {
     return () => {
       abortRef.current = true
       if (abortControllerRef.current) abortControllerRef.current.abort()
-      if (timerRef.current) clearInterval(timerRef.current)
     }
   }, [])
 
@@ -161,7 +167,7 @@ export default function App() {
     setConsentGiven(false)
     setConsentAsked(true)
     setShowConsentModal(false)
-    localStorage.removeItem(STORAGE_KEY)
+    clearEncryptedSession(STORAGE_KEY)
   }
 
   async function handleSaveSettings(newSettings) {
@@ -175,20 +181,38 @@ export default function App() {
     }
   }
 
-  const selected = amendments.find((a) => a.id === selectedId) || null
+  const amendmentsById = useMemo(
+    () => new Map(amendments.map((a) => [a.id, a])),
+    [amendments]
+  )
+  const selected = selectedId != null ? (amendmentsById.get(selectedId) ?? null) : null
 
-  // Dossier législatif du lot courant : on prend la première référence trouvée.
-  // Un lot d'amendements porte en pratique sur un seul texte ; l'amendement
-  // sélectionné prime s'il en porte une.
-  const dossierRefCourant =
-    selected?.dossier_ref || amendments.find((a) => a.dossier_ref)?.dossier_ref || null
+  // Parcours unique avec sortie anticipée pour extraire les métadonnées de lot.
+  const { firstDossierRef, premierUidAmendement, firstTitle } = useMemo(() => {
+    let dossierRef = null
+    let uid = null
+    let title = undefined
+    for (let i = 0; i < amendments.length; i++) {
+      const a = amendments[i]
+      if (!dossierRef && a.dossier_ref) {
+        dossierRef = a.dossier_ref
+      }
+      if (!uid) {
+        const candidate = a.uid || a.id || ''
+        if (String(candidate).startsWith('AM')) {
+          uid = a.uid || a.id
+        }
+      }
+      if (title === undefined && a.title) {
+        title = a.title
+      }
+      if (dossierRef && uid && title !== undefined) break
+    }
+    return { firstDossierRef: dossierRef, premierUidAmendement: uid, firstTitle: title }
+  }, [amendments])
 
-  // Repli : sans référence de dossier, le backend la reconstruit depuis l'uid
-  // d'un amendement réel (un seul appel pour tout le lot).
-  const premierUidAmendement =
-    amendments.find((a) => String(a.uid || a.id || '').startsWith('AM'))?.uid ||
-    amendments.find((a) => String(a.uid || a.id || '').startsWith('AM'))?.id ||
-    null
+  // Dossier législatif du lot courant : l'amendement sélectionné prime s'il en porte une.
+  const dossierRefCourant = selected?.dossier_ref || firstDossierRef || null
 
   async function handleImport(list, label) {
     try {
@@ -283,12 +307,7 @@ export default function App() {
     const controller = new AbortController()
     abortControllerRef.current = controller
 
-    setProgressInfo({ current: 0, total: amendments.length, elapsed: 0 })
-
-    if (timerRef.current) clearInterval(timerRef.current)
-    timerRef.current = setInterval(() => {
-      setProgressInfo(prev => prev ? { ...prev, elapsed: prev.elapsed + 1 } : null)
-    }, 1000)
+    setProgressInfo({ current: 0, total: amendments.length })
 
     try {
       setCurrentAnalyzing({ uid: '', numero: '...', index: 0, total: amendments.length })
@@ -325,7 +344,6 @@ export default function App() {
         setClassifyError(err.message || 'Erreur inconnue lors du classement.')
       }
     } finally {
-      if (timerRef.current) clearInterval(timerRef.current)
       abortControllerRef.current = null
       setIsClassifying(false)
       setProgressInfo(null)
@@ -421,7 +439,7 @@ export default function App() {
     if (window.confirm("Voulez-vous vraiment réinitialiser la session ? Toutes les données non exportées seront perdues.")) {
       setAmendments([])
       setSelectedId(null)
-      localStorage.removeItem(STORAGE_KEY)
+      clearEncryptedSession(STORAGE_KEY)
       setSourceLabel(null)
     }
   }
@@ -575,7 +593,7 @@ export default function App() {
               <LawParticipants
                 dossierRef={dossierRefCourant}
                 amendementUid={premierUidAmendement}
-                titre={amendments.find((a) => a.title)?.title}
+                titre={firstTitle}
               />
             </div>
           )}

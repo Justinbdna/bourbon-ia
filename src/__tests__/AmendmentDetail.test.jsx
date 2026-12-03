@@ -147,4 +147,43 @@ describe('AmendmentDetail.jsx — Stabilité Hooks, Métadonnées & Comparateur 
     expect(html).toContain('data-testid="btn-deep-audit"')
     expect(html).toContain("Lancer l&#x27;audit approfondi")
   })
+
+  it('plafonne à ≤ 100 <option> par sélecteur de concurrents même avec 500 concurrents', () => {
+    const concurrents = Array.from({ length: 500 }, (_, i) => ({
+      id: `CONC-${i + 1}`,
+      uid: `CONC-${i + 1}`,
+      numero: String(i + 1001),
+      article: i % 2 === 0 ? 'Article 3' : 'Article 4',
+      auteur_nom: `Auteur${i + 1}`,
+      groupe_politique: 'LFI-NFP',
+      dispositif: `Dispositif ${i + 1}`,
+    }))
+    const courant = {
+      ...sampleWithLaw,
+      cible_numero: '1500', // hors top 98 pour vérifier que l'option sélectionnée reste incluse sans dépasser 100
+    }
+
+    const html = renderToStaticMarkup(
+      <AmendmentDetail amendment={courant} allAmendments={[courant, ...concurrents]} />
+    )
+
+    const extractSelectOptionsCount = (testId) => {
+      const re = new RegExp(`<select[^>]*data-testid="${testId}"[^>]*>([\\s\\S]*?)</select>`)
+      const match = html.match(re)
+      expect(match).not.toBeNull()
+      const options = match[1].match(/<option\b/g) || []
+      return { count: options.length, innerHtml: match[1] }
+    }
+
+    const cible = extractSelectOptionsCount('select-arbitrage-cible')
+    expect(cible.count).toBeLessThanOrEqual(100)
+    expect(cible.count).toBe(100) // 1 vide + 98 top + 1 cible hors top 98
+    expect(cible.innerHtml).toContain('value="1500"')
+
+    const comparateur = extractSelectOptionsCount('select-comparateur-concurrent')
+    expect(comparateur.count).toBeLessThanOrEqual(100)
+    expect(comparateur.count).toBe(99) // 1 vide + 98 top
+
+    expect(html).toContain('98/500 affichés')
+  })
 })
