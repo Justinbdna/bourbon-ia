@@ -53,3 +53,13 @@ venv/
 
 # Liaison locale au projet Vercel (créée par `vercel link`)
 .vercel
+
+# Snapshots Google Drive & clés locales
+bourbon-ia-snapshot.txt
+*service-account*.json
+*credentials*.json
+*gdrive*.json
+
+# Corpus confidentiels locaux Assemblée nationale
+data/confidentiel/
+corpus_an/
