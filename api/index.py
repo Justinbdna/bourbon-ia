@@ -42,7 +42,14 @@ try:
         RAGQueryRequest,
         MAX_AMENDEMENTS_LIMIT,
     )
-    from api.llm_semantic_engine import evaluate_similitude, validate_endpoint_url, sanitize_log_message, resumer_amendement
+    from api.llm_semantic_engine import (
+        evaluate_similitude,
+        is_local_endpoint,
+        normalize_openai_base_url,
+        resumer_amendement,
+        sanitize_log_message,
+        validate_endpoint_url,
+    )
     from api.cache_manager import get_cached_classification, save_classification
     from api.deputes_resolver import resolve_signataires, MAPPING_ORGANES_XVII, get_depute_info
     from api.textes_resolver import extract_texte_ref, get_textes_reference, match_article_reference
@@ -77,7 +84,14 @@ except ModuleNotFoundError:
         RAGQueryRequest,
         MAX_AMENDEMENTS_LIMIT,
     )
-    from llm_semantic_engine import evaluate_similitude, validate_endpoint_url, sanitize_log_message, resumer_amendement
+    from llm_semantic_engine import (
+        evaluate_similitude,
+        is_local_endpoint,
+        normalize_openai_base_url,
+        resumer_amendement,
+        sanitize_log_message,
+        validate_endpoint_url,
+    )
     from cache_manager import get_cached_classification, save_classification
     try:
         from deputes_resolver import resolve_signataires, MAPPING_ORGANES_XVII, get_depute_info
@@ -697,6 +711,20 @@ class ResumeRequest(BaseModel):
 
 GROQ_ENDPOINT = "https://api.groq.com/openai/v1"
 
+# Sémaphore global partagé : sérialise tous les appels vers un serveur LLM local
+# (LM Studio / Ollama configuré en Parallel: 1) afin d'éviter les files d'attente
+# concurrentes et les coupures « Client disconnected ».
+_LOCAL_LLM_SEMAPHORE = asyncio.Semaphore(1)
+
+
+def _est_llm_local(provider: Optional[str], endpoint: Optional[str]) -> bool:
+    """Retourne True si l'appel cible un serveur LLM local."""
+    if (provider or "").strip().lower() == "local":
+        return True
+    if (provider or "").strip().lower() in ("groq", "groq_auto"):
+        return False
+    return is_local_endpoint(endpoint)
+
 
 def _nettoyer_cle_api(brute: Optional[str]) -> str:
     """
@@ -1251,8 +1279,10 @@ async def v2_analyser(raw_request: Request, payload: V2AnalyzeRequest):
         nouveaux_count = sum(1 for a in enriched if a.statut_mecanique == StatutMecanique.NOUVEAU)
         processed_llm = [0] # Liste pour mutabilité dans process_llm
         
-        # Sémaphore pour limiter le nombre de requêtes simultanées
-        semaphore = asyncio.Semaphore(2)
+        # Sémaphore pour limiter le nombre de requêtes simultanées (sérialisé en local)
+        endpoint_initial, _ = _parametres_llm(payload)
+        est_local_batch = _est_llm_local(payload.provider, endpoint_initial)
+        semaphore = _LOCAL_LLM_SEMAPHORE if est_local_batch else asyncio.Semaphore(2)
         
         async def process_llm(amend: EnrichedAmendment, rang: int) -> dict:
             llm_data = None
@@ -1344,13 +1374,15 @@ async def v2_analyser(raw_request: Request, payload: V2AnalyzeRequest):
                     async with semaphore:
                         try:
                             endpoint_llm, cle_llm = _parametres_llm(payload)  # groq_auto : clé serveur
-                            valid_endpoint = validate_endpoint_url(endpoint_llm)
+                            valid_endpoint = normalize_openai_base_url(endpoint_llm)
+                            est_local = _est_llm_local(payload.provider, valid_endpoint)
+                            effective_max_tokens = max(payload.max_tokens, 2048) if est_local else payload.max_tokens
                             resultat = await asyncio.to_thread(
                                 evaluate_similitude,
                                 amend_dict, candidats,
                                 llm_endpoint=valid_endpoint,
                                 model=_modele_llm(payload), api_key=cle_llm,
-                                timeout=120.0, max_tokens=payload.max_tokens, temperature=payload.temperature,
+                                timeout=120.0, max_tokens=effective_max_tokens, temperature=payload.temperature,
                                 texte_loi_reference=amend.texte_loi_reference,
                             )
                             llm_data = resultat.model_dump()
@@ -1552,15 +1584,28 @@ async def v2_analyser_llm(payload: V2AnalyzeSingleRequest):
 
                 try:
                     endpoint_llm, cle_llm = _parametres_llm(payload)  # groq_auto : clé serveur
-                    valid_endpoint = validate_endpoint_url(endpoint_llm)
-                    resultat = await asyncio.to_thread(
-                        evaluate_similitude,
-                        amend_dict, candidats,
-                        llm_endpoint=valid_endpoint,
-                        model=_modele_llm(payload), api_key=cle_llm,
-                        timeout=120.0, max_tokens=payload.max_tokens, temperature=payload.temperature,
-                        texte_loi_reference=target.texte_loi_reference,
-                    )
+                    valid_endpoint = normalize_openai_base_url(endpoint_llm)
+                    est_local = _est_llm_local(payload.provider, valid_endpoint)
+                    effective_max_tokens = max(payload.max_tokens, 2048) if est_local else payload.max_tokens
+                    if est_local:
+                        async with _LOCAL_LLM_SEMAPHORE:
+                            resultat = await asyncio.to_thread(
+                                evaluate_similitude,
+                                amend_dict, candidats,
+                                llm_endpoint=valid_endpoint,
+                                model=_modele_llm(payload), api_key=cle_llm,
+                                timeout=120.0, max_tokens=effective_max_tokens, temperature=payload.temperature,
+                                texte_loi_reference=target.texte_loi_reference,
+                            )
+                    else:
+                        resultat = await asyncio.to_thread(
+                            evaluate_similitude,
+                            amend_dict, candidats,
+                            llm_endpoint=valid_endpoint,
+                            model=_modele_llm(payload), api_key=cle_llm,
+                            timeout=120.0, max_tokens=effective_max_tokens, temperature=payload.temperature,
+                            texte_loi_reference=target.texte_loi_reference,
+                        )
                     llm_data = resultat.model_dump()
                     save_classification(
                         target.amendement_uid,
@@ -1636,17 +1681,33 @@ async def v2_resumer(payload: ResumeRequest):
             detail="La clé Groq de la démo n'est pas encore configurée sur le serveur (GROQ_API_KEY).",
         )
     endpoint_llm, cle_llm = _parametres_llm(payload)
+    est_local = _est_llm_local(payload.provider, endpoint_llm)
     try:
-        resume = await asyncio.to_thread(
-            resumer_amendement,
-            _nettoyer_html(payload.dispositif),
-            _nettoyer_html(payload.expose_sommaire or ""),
-            payload.article,
-            payload.texte_loi_reference,
-            endpoint_llm,
-            model=_modele_llm(payload),
-            api_key=cle_llm,
-        )
+        if est_local:
+            async with _LOCAL_LLM_SEMAPHORE:
+                resume = await asyncio.to_thread(
+                    resumer_amendement,
+                    _nettoyer_html(payload.dispositif),
+                    _nettoyer_html(payload.expose_sommaire or ""),
+                    payload.article,
+                    payload.texte_loi_reference,
+                    endpoint_llm,
+                    model=_modele_llm(payload),
+                    api_key=cle_llm,
+                    timeout=120.0,
+                )
+        else:
+            resume = await asyncio.to_thread(
+                resumer_amendement,
+                _nettoyer_html(payload.dispositif),
+                _nettoyer_html(payload.expose_sommaire or ""),
+                payload.article,
+                payload.texte_loi_reference,
+                endpoint_llm,
+                model=_modele_llm(payload),
+                api_key=cle_llm,
+                timeout=120.0,
+            )
     except RuntimeError as exc:
         message = sanitize_log_message(str(exc), cle_llm)
         logging.warning(f"⚠️ Résumé impossible ({payload.amendement_uid}) : {message}")
@@ -1674,6 +1735,32 @@ async def v2_surtransposition(payload: SurtranspositionRequest):
             llm_endpoint = payload.llm_endpoint
             api_key = _nettoyer_cle_api(payload.api_key)
 
+        est_local = _est_llm_local(payload.provider, llm_endpoint)
+
+        async def _executer_surtransposition(full_text: str, target_article: Optional[str], celex: Optional[str]):
+            if est_local:
+                async with _LOCAL_LLM_SEMAPHORE:
+                    return await asyncio.to_thread(
+                        checker.analyze_amendment,
+                        amendment_text=full_text,
+                        target_article=target_article,
+                        celex_id=celex,
+                        timeout=120,
+                        llm_endpoint=llm_endpoint,
+                        model_name=model_name,
+                        api_key=api_key,
+                    )
+            return await asyncio.to_thread(
+                checker.analyze_amendment,
+                amendment_text=full_text,
+                target_article=target_article,
+                celex_id=celex,
+                timeout=120,
+                llm_endpoint=llm_endpoint,
+                model_name=model_name,
+                api_key=api_key,
+            )
+
         # Cas 1 : Batch de plusieurs amendements
         if payload.amendements:
             results = []
@@ -1684,15 +1771,7 @@ async def v2_surtransposition(payload: SurtranspositionRequest):
                 art = am.get("article_vise") or am.get("article") or ""
                 celex = am.get("celex_id")
 
-                res = await asyncio.to_thread(
-                    checker.analyze_amendment,
-                    amendment_text=full_text,
-                    target_article=art,
-                    celex_id=celex,
-                    llm_endpoint=llm_endpoint,
-                    model_name=model_name,
-                    api_key=api_key,
-                )
+                res = await _executer_surtransposition(full_text, art, celex)
                 res_dict = res.model_dump()
                 res_dict["amendement_uid"] = am.get("uid") or am.get("id") or am.get("amendement_uid")
                 results.append(res_dict)
@@ -1707,30 +1786,14 @@ async def v2_surtransposition(payload: SurtranspositionRequest):
             art = am.get("article_vise") or am.get("article") or ""
             celex = am.get("celex_id")
 
-            res = await asyncio.to_thread(
-                checker.analyze_amendment,
-                amendment_text=full_text,
-                target_article=art,
-                celex_id=celex,
-                llm_endpoint=llm_endpoint,
-                model_name=model_name,
-                api_key=api_key,
-            )
+            res = await _executer_surtransposition(full_text, art, celex)
             res_dict = res.model_dump()
             res_dict["amendement_uid"] = am.get("uid") or am.get("id") or am.get("amendement_uid")
             return res_dict
 
         # Cas 3 : Paramètres à plat
         full_text = f"{payload.dispositif or ''}\n{payload.expose_sommaire or ''}".strip()
-        res = await asyncio.to_thread(
-            checker.analyze_amendment,
-            amendment_text=full_text,
-            target_article=payload.article_vise,
-            celex_id=payload.celex_id,
-            llm_endpoint=llm_endpoint,
-            model_name=model_name,
-            api_key=api_key,
-        )
+        res = await _executer_surtransposition(full_text, payload.article_vise, payload.celex_id)
         res_dict = res.model_dump()
         if payload.amendement_uid:
             res_dict["amendement_uid"] = payload.amendement_uid

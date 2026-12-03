@@ -196,11 +196,12 @@ export async function classifyAmendmentsV2(amendements, options = {}) {
     onMechanical = () => {},
   } = options
 
+  const isLocalProvider = (aiSettings.provider || 'local') === 'local'
   const payload = {
     amendements,
     ...reglagesLLM(aiSettings),
     temperature: 0.1,
-    max_tokens: isReasoningMode ? 2048 : 1024,
+    max_tokens: (isReasoningMode || isLocalProvider) ? 2048 : 1024,
   }
 
   // 1. Tri mécanique immédiat (sans LLM), en préservant tout arbitrage manuel existant

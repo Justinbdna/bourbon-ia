@@ -109,6 +109,42 @@ def validate_endpoint_url(endpoint: Optional[str]) -> str:
 
     return url
 
+
+def is_local_endpoint(endpoint: Optional[str]) -> bool:
+    """Retourne True si l'endpoint cible un serveur LLM local / LAN."""
+    if not endpoint or not str(endpoint).strip():
+        return True
+    parsed = urllib.parse.urlsplit(str(endpoint).strip())
+    hostname = (parsed.hostname or "").lower()
+    if hostname in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+        return True
+    if hostname.endswith((".local", ".lan", ".localhost")):
+        return True
+    try:
+        ip = ipaddress.ip_address(hostname)
+        return ip.is_loopback or ip.is_private
+    except ValueError:
+        return False
+
+
+def normalize_openai_base_url(endpoint: Optional[str]) -> str:
+    """
+    Valide et normalise une URL de base compatible OpenAI pour qu'elle se termine
+    systématiquement par `/v1` (sans écraser `/v1` ni le doubler en `/v1/v1`).
+    Le SDK OpenAI construira ainsi toujours `<base>/v1/chat/completions`.
+    """
+    url = validate_endpoint_url(endpoint).rstrip("/")
+    url = re.sub(r"/chat/completions$", "", url, flags=re.IGNORECASE).rstrip("/")
+    url = re.sub(r"(?:/v1)+$", "/v1", url, flags=re.IGNORECASE)
+    if not re.search(r"/v1$", url, flags=re.IGNORECASE):
+        url = f"{url}/v1"
+    return url
+
+
+def normalize_chat_completions_url(endpoint: Optional[str]) -> str:
+    """Construit systématiquement une URL complète finissant par `/v1/chat/completions`."""
+    return f"{normalize_openai_base_url(endpoint)}/chat/completions"
+
 # ──────────────────────────────────────────────────────────────────────────
 # Garde-fous de contexte (fenêtre des modèles locaux : Llama 3 8B / Mistral 7B)
 # ──────────────────────────────────────────────────────────────────────────
@@ -523,12 +559,23 @@ def generate_classification_prompt(
 # ══════════════════════════════════════════════════════════════════════════
 # 5. EXTRACTION JSON ROBUSTE (modèles bavards / reasoning)
 # ══════════════════════════════════════════════════════════════════════════
+def _strip_reasoning_tags(contenu: str) -> str:
+    """Retire les blocs de réflexion (<think>...</think> ou [THINK]...[/THINK]), même non fermés."""
+    if not contenu:
+        return ""
+    texte = re.sub(r"<think>.*?</think>", " ", contenu, flags=re.DOTALL | re.IGNORECASE)
+    texte = re.sub(r"<think>.*$", " ", texte, flags=re.DOTALL | re.IGNORECASE)
+    texte = re.sub(r"\[THINK\].*?\[/THINK\]", " ", texte, flags=re.DOTALL | re.IGNORECASE)
+    texte = re.sub(r"\[THINK\].*$", " ", texte, flags=re.DOTALL | re.IGNORECASE)
+    return texte
+
+
 def _extraire_json(contenu: str) -> str:
     """
     Isole l'objet JSON d'une réponse de modèle, y compris quand celui-ci
     « pense à voix haute ».
 
-    Stratégie : on retire les blocs `<think>` et les clôtures Markdown, puis on
+    Stratégie : on retire les blocs `<think>` / `[THINK]` et les clôtures Markdown, puis on
     scanne les accolades en suivant l'état des chaînes de caractères, et on
     retient le DERNIER objet complet et équilibré.
 
@@ -541,8 +588,7 @@ def _extraire_json(contenu: str) -> str:
     if not contenu:
         raise ValueError("Réponse vide du modèle.")
 
-    texte = re.sub(r"<think>.*?</think>", " ", contenu, flags=re.DOTALL | re.IGNORECASE)
-    texte = re.sub(r"<think>.*$", " ", texte, flags=re.DOTALL | re.IGNORECASE)  # bloc non fermé
+    texte = _strip_reasoning_tags(contenu)
     texte = re.sub(r"```[a-zA-Z]*", " ", texte).replace("```", " ")
 
     objets: list[str] = []
@@ -630,8 +676,11 @@ def evaluate_similitude(
         # le build serverless si la dépendance manque au moment du bundling.
         from openai import OpenAI
 
-        effective_endpoint = validate_endpoint_url(llm_endpoint)
-        client = OpenAI(base_url=effective_endpoint, api_key=api_key, timeout=timeout)
+        effective_endpoint = normalize_openai_base_url(llm_endpoint)
+        local_mode = is_local_endpoint(effective_endpoint)
+        effective_timeout = max(float(timeout), DEFAULT_TIMEOUT) if local_mode else timeout
+        effective_max_tokens = max(int(max_tokens), 2048) if local_mode else max_tokens
+        client = OpenAI(base_url=effective_endpoint, api_key=api_key, timeout=effective_timeout)
         reponse = client.chat.completions.create(
             model=model,
             messages=[
@@ -639,10 +688,13 @@ def evaluate_similitude(
                 {"role": "user", "content": prompt_utilisateur},
             ],
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_tokens=effective_max_tokens,
             **_options_modele(model),
         )
-        contenu = (reponse.choices[0].message.content or "").strip()
+        choices = getattr(reponse, "choices", None) or []
+        if not choices or not getattr(choices[0], "message", None):
+            return _repli_nouveau("réponse vide du modèle")
+        contenu = (choices[0].message.content or "").strip()
 
     except ImportError:
         return _repli_nouveau("bibliothèque openai indisponible")
@@ -733,7 +785,7 @@ def resumer_amendement(
     *,
     model: str = DEFAULT_MODEL,
     api_key: str = "local-key",
-    timeout: float = 60.0,
+    timeout: float = DEFAULT_TIMEOUT,
 ) -> str:
     """
     Résume un amendement en 1 à 2 phrases neutres.
@@ -757,7 +809,11 @@ def resumer_amendement(
     try:
         from openai import OpenAI
 
-        client = OpenAI(base_url=validate_endpoint_url(llm_endpoint), api_key=api_key, timeout=timeout)
+        effective_endpoint = normalize_openai_base_url(llm_endpoint)
+        local_mode = is_local_endpoint(effective_endpoint)
+        effective_timeout = max(float(timeout), DEFAULT_TIMEOUT) if local_mode else timeout
+        effective_max_tokens = 2048 if local_mode else (700 if _options_modele(model) else 200)
+        client = OpenAI(base_url=effective_endpoint, api_key=api_key, timeout=effective_timeout)
         reponse = client.chat.completions.create(
             model=model,
             messages=[
@@ -765,11 +821,13 @@ def resumer_amendement(
                 {"role": "user", "content": "\n\n".join(parties)},
             ],
             temperature=0.1,
-            # Marge pour les jetons de réflexion des modèles gpt-oss
-            max_tokens=700 if _options_modele(model) else 200,
+            # Marge pour les jetons de réflexion des modèles locaux / gpt-oss
+            max_tokens=effective_max_tokens,
             **_options_modele(model),
         )
-        resume = (reponse.choices[0].message.content or "").strip().strip('"«» ')
+        choices = getattr(reponse, "choices", None) or []
+        raw_resume = (choices[0].message.content or "") if choices and getattr(choices[0], "message", None) else ""
+        resume = _strip_reasoning_tags(raw_resume).strip().strip('"«» ')
     except ImportError as exc:
         raise RuntimeError("Bibliothèque openai indisponible sur le serveur.") from exc
     except ValueError as exc:

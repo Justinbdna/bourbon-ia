@@ -28,9 +28,19 @@ except ModuleNotFoundError:
     from services.rag_store import PersistentRAGStore, get_default_rag_store
 
 try:
-    from api.llm_semantic_engine import validate_endpoint_url
+    from api.llm_semantic_engine import (
+        _extraire_json,
+        is_local_endpoint,
+        normalize_chat_completions_url,
+        validate_endpoint_url,
+    )
 except ModuleNotFoundError:
-    from llm_semantic_engine import validate_endpoint_url
+    from llm_semantic_engine import (
+        _extraire_json,
+        is_local_endpoint,
+        normalize_chat_completions_url,
+        validate_endpoint_url,
+    )
 
 logger = logging.getLogger("bourbon.surtransposition")
 
@@ -109,7 +119,7 @@ class SurtranspositionChecker:
         target_article: Optional[str] = None,
         celex_id: Optional[str] = None,
         top_k: int = 3,
-        timeout: int = 12,
+        timeout: int = 120,
         llm_endpoint: Optional[str] = None,
         model_name: Optional[str] = None,
         api_key: Optional[str] = None,
@@ -242,7 +252,7 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
         amendment_text: str,
         matched_sources: List[MatchedSource],
         target_article: Optional[str],
-        timeout: int = 12,
+        timeout: int = 120,
         llm_endpoint: Optional[str] = None,
         model_name: Optional[str] = None,
         api_key: Optional[str] = None,
@@ -252,8 +262,10 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
         active_model = model_name or self.model_name
 
         if llm_endpoint:
-            valid_url = validate_endpoint_url(llm_endpoint).rstrip("/")
-            chat_url = f"{valid_url}/chat/completions" if valid_url.endswith("/v1") else f"{valid_url}/v1/chat/completions"
+            chat_url = normalize_chat_completions_url(llm_endpoint)
+            local_mode = is_local_endpoint(llm_endpoint)
+            effective_timeout = max(timeout, 120) if local_mode else timeout
+            effective_max_tokens = 2048 if local_mode else 512
             headers = {"Content-Type": "application/json"}
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
@@ -261,13 +273,13 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
                 "model": active_model,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.1,
-                "max_tokens": 512,
+                "max_tokens": effective_max_tokens,
             }
-            res = requests.post(chat_url, headers=headers, json=chat_payload, timeout=timeout)
+            res = requests.post(chat_url, headers=headers, json=chat_payload, timeout=effective_timeout)
             if res.status_code == 200:
                 choices = res.json().get("choices") or []
                 if choices and isinstance(choices[0], dict):
-                    return (choices[0].get("message") or {}).get("content", "")
+                    return ((choices[0].get("message") or {}).get("content") or "").strip()
             return None
 
         payload = {
@@ -276,13 +288,15 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
             "stream": False,
             "options": {
                 "temperature": 0.1,
-                "top_p": 0.9
+                "top_p": 0.9,
+                "num_predict": 2048,
             }
         }
-        res = requests.post(self.ollama_url, json=payload, timeout=timeout)
+        effective_timeout = max(timeout, 120)
+        res = requests.post(self.ollama_url, json=payload, timeout=effective_timeout)
         if res.status_code == 200:
             data = res.json()
-            return data.get("response", "")
+            return (data.get("response") or "").strip()
         return None
 
     def _parse_llm_json(
@@ -291,12 +305,15 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
         matched_sources: List[MatchedSource],
         target_article: Optional[str]
     ) -> Optional[SurtranspositionAnalysisResult]:
-        """Extract and validate JSON response with Pydantic."""
-        json_match = re.search(r"\{.*\}", raw_llm_text, re.DOTALL)
-        if not json_match:
+        """Extract and validate JSON response with Pydantic (compatible modèles Reasoning)."""
+        if not raw_llm_text or not raw_llm_text.strip():
             return None
 
-        json_str = json_match.group(0)
+        try:
+            json_str = _extraire_json(raw_llm_text)
+        except ValueError as e:
+            logger.warning(f"No valid JSON object found in LLM output: {e}")
+            return None
         try:
             data = json.loads(json_str)
             # Ensure status maps to allowed Literal
