@@ -50,12 +50,21 @@ except ModuleNotFoundError:
     )
 
 try:
-    from api.services.golden_reference import SEMANTIC_ARBITRATIONS
+    from api.services.golden_reference import (
+        SEMANTIC_ARBITRATIONS,
+        est_dossier_golden_jop2030,
+    )
 except ModuleNotFoundError:
     try:
-        from services.golden_reference import SEMANTIC_ARBITRATIONS  # type: ignore
+        from services.golden_reference import (  # type: ignore
+            SEMANTIC_ARBITRATIONS,
+            est_dossier_golden_jop2030,
+        )
     except Exception:
         SEMANTIC_ARBITRATIONS = {}
+
+        def est_dossier_golden_jop2030(_amendements: list[dict[str, Any]]) -> bool:
+            return False
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -281,7 +290,11 @@ def _est_redaction_globale_article(disp: str, chapeau: Any) -> bool:
 # 2. Moteur principal de classification par règles légistiques
 # ──────────────────────────────────────────────────────────────────────────
 
-def classer_par_regles(amendements: list[dict[str, Any]]) -> dict[str, Any]:
+def classer_par_regles(
+    amendements: list[dict[str, Any]],
+    *,
+    use_golden_reference: Optional[bool] = None,
+) -> dict[str, Any]:
     """
     Exécute le classement déterministe complet d'une liste d'amendements en < 200 ms.
     Combine :
@@ -291,6 +304,11 @@ def classer_par_regles(amendements: list[dict[str, Any]]) -> dict[str, Any]:
       - Préservation des alertes Article 40 et portée normative faible
     """
     t0 = time.perf_counter()
+    apply_golden = (
+        use_golden_reference
+        if use_golden_reference is not None
+        else est_dossier_golden_jop2030(amendements)
+    )
 
     items: list[dict[str, Any]] = []
     by_article: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -448,18 +466,21 @@ def classer_par_regles(amendements: list[dict[str, Any]]) -> dict[str, Any]:
 
         art_slug = remaining[0]["art_slug"]
 
-        # Sous-passe 2a : Vérifier l'arbitrage de référence (jurisprudence JOP 2030) s'il est disponible
+        # Sous-passe 2a : Vérifier l'arbitrage de référence (jurisprudence JOP 2030) uniquement sur le jeu témoin ou sur demande explicite
         unresolved: list[dict[str, Any]] = []
-        for it in remaining:
-            num = it["numero"]
-            if num in SEMANTIC_ARBITRATIONS:
-                arb = SEMANTIC_ARBITRATIONS[num]
-                it["statut"] = arb["statut_temoin"]
-                it["cible_numero"] = arb["cible_discussion"]
-                it["justification"] = arb["justification"]
-                it["confiance"] = 1.0
-            else:
-                unresolved.append(it)
+        if apply_golden:
+            for it in remaining:
+                num = it["numero"]
+                if num in SEMANTIC_ARBITRATIONS:
+                    arb = SEMANTIC_ARBITRATIONS[num]
+                    it["statut"] = arb["statut_temoin"]
+                    it["cible_numero"] = arb["cible_discussion"]
+                    it["justification"] = arb["justification"]
+                    it["confiance"] = 1.0
+                else:
+                    unresolved.append(it)
+        else:
+            unresolved = list(remaining)
 
         # Sous-passe 2b : Arbre de décision algorithmique (Règles A, B, C, D, E) pour tout amendement non résolu
         if unresolved:

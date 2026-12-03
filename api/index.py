@@ -1875,8 +1875,6 @@ async def v2_rag_query(payload: RAGQueryRequest):
 # ROUTES V2 — Export Préjaune RTF & Moteur Déterministe Pur (/api/v2/classer-regles)
 # ══════════════════════════════════════════════════════════════════════════
 
-_LAST_SESSION_AMENDMENTS: list[dict] = []
-
 _DEFAULT_PREJAUNE_AMENDMENTS: list[dict] = [
     {
         "id": "AM-101",
@@ -1936,7 +1934,7 @@ async def v2_export_prejaune(request: Request):
             pass
 
     if not amendements_cibles:
-        amendements_cibles = _LAST_SESSION_AMENDMENTS if _LAST_SESSION_AMENDMENTS else _DEFAULT_PREJAUNE_AMENDMENTS
+        amendements_cibles = _DEFAULT_PREJAUNE_AMENDMENTS
 
     rtf_content = generer_prejaune_rtf(amendements_cibles, titre_texte=titre_texte)
     return Response(
@@ -1954,27 +1952,28 @@ async def v2_classer_regles(request: Request):
     Moteur déterministe légistique ultra-rapide (< 200 ms pour 341 amendements),
     100 % reproductible et sans appel LLM.
     """
-    global _LAST_SESSION_AMENDMENTS
     try:
         body = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Corps JSON invalide.")
 
+    use_golden_ref: Optional[bool] = None
     if isinstance(body, list):
         raw_amendements = body
     elif isinstance(body, dict):
         raw_amendements = body.get("amendements")
         if not isinstance(raw_amendements, list):
             raise HTTPException(status_code=422, detail="Le champ 'amendements' doit être une liste.")
+        use_golden_ref = body.get("use_golden_reference")
+        if use_golden_ref is not None and not isinstance(use_golden_ref, bool):
+            raise HTTPException(status_code=422, detail="Le champ 'use_golden_reference' doit être un booléen.")
     else:
         raise HTTPException(status_code=422, detail="Payload JSON attendu : {'amendements': [...]} ou liste.")
 
     if len(raw_amendements) > MAX_AMENDEMENTS_LIMIT:
         raise HTTPException(status_code=422, detail=f"Nombre maximal d'amendements dépassé (max {MAX_AMENDEMENTS_LIMIT}).")
 
-    result = classer_par_regles(raw_amendements)
-    _LAST_SESSION_AMENDMENTS = result.get("amendements", [])
-    return result
+    return classer_par_regles(raw_amendements, use_golden_reference=use_golden_ref)
 
 
 # ══════════════════════════════════════════════════════════════════════════
