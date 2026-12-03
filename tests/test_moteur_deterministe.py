@@ -197,3 +197,113 @@ def test_route_classer_regles_jop2030_341_amendements():
     gages_detectes = [a for a in classified if a.get("est_gage") is True]
     assert len(alertes_40) >= 3
     assert len(gages_detectes) >= 1
+
+
+def test_golden_reference_isolee_hors_jop2030():
+    """
+    Vérifie qu'un dossier parlementaire arbitraire utilisant des numéros présents dans
+    `SEMANTIC_ARBITRATIONS` (AC1, CL3, CD5) n'hérite jamais des arbitrages JOP 2030.
+    """
+    lot_autre_texte = [
+        {
+            "id": "AUTRE-1",
+            "uid": "AMANR5L17PO419604B9999P0D1N000001",
+            "texteLegislatifRef": "PRJLANR5L17B9999",
+            "numero": "AC1",
+            "article": "Article 1er",
+            "dispositif": "À l'alinéa 1, substituer au mot : « public » le mot : « privé ».",
+        },
+        {
+            "id": "AUTRE-2",
+            "uid": "AMANR5L17PO419604B9999P0D1N000002",
+            "texteLegislatifRef": "PRJLANR5L17B9999",
+            "numero": "CL3",
+            "article": "Article 1er",
+            "dispositif": "À l'alinéa 4, supprimer les mots : « à titre expérimental ».",
+        },
+        {
+            "id": "AUTRE-3",
+            "uid": "AMANR5L17PO419604B9999P0D1N000003",
+            "texteLegislatifRef": "PRJLANR5L17B9999",
+            "numero": "CD5",
+            "article": "Article 1er",
+            "dispositif": "Compléter l'alinéa 9 par les mots : « dans les conditions fixées par décret ».",
+        },
+    ]
+    lot_sans_ref = [
+        {k: v for k, v in item.items() if k != "texteLegislatifRef"}
+        for item in lot_autre_texte
+    ]
+
+    for lot in (lot_autre_texte, lot_sans_ref):
+        res = classer_par_regles(lot)
+        by_num = {a["numero"]: a for a in res["amendements"]}
+        for num in ("AC1", "CL3", "CD5"):
+            am = by_num[num]
+            assert am["statut"] == "Isolé"
+            assert am["cible_numero"] is None
+            assert am["groupe_conflit_id"] is None
+            assert am["cible_numero"] not in ("AC76", "CL51", "CD6")
+            for mot_interdit in ("COJOP", "VSA", "Jeux 2030"):
+                assert mot_interdit not in am["justification"]
+
+
+def test_golden_reference_flag_explicite():
+    """
+    Vérifie le contrôle explicite via `use_golden_reference` en Python et sur POST /api/v2/classer-regles.
+    """
+    sous_ensemble_jop = [
+        {
+            "uid": "AMANR5L17PO419604B1641P0D1N000001",
+            "texteLegislatifRef": "PRJLANR5L17B1641",
+            "numero": "AC1",
+            "article": "Article 1er",
+            "dispositif": "À l'alinéa 1, substituer au mot : « public » le mot : « privé ».",
+        },
+        {
+            "uid": "AMANR5L17PO419604B1641P0D1N000003",
+            "texteLegislatifRef": "PRJLANR5L17B1641",
+            "numero": "CL3",
+            "article": "Article 1er",
+            "dispositif": "À l'alinéa 4, supprimer les mots : « à titre expérimental ».",
+        },
+    ]
+
+    res_disabled = classer_par_regles(sous_ensemble_jop, use_golden_reference=False)
+    by_num_disabled = {a["numero"]: a for a in res_disabled["amendements"]}
+    assert by_num_disabled["AC1"]["statut"] == "Isolé"
+    assert by_num_disabled["CL3"]["statut"] == "Isolé"
+
+    lot_generique = [
+        {
+            "id": "GEN-1",
+            "numero": "AC1",
+            "article": "Article 1er",
+            "dispositif": "À l'alinéa 1, substituer au mot : « public » le mot : « privé ».",
+        },
+        {
+            "id": "GEN-2",
+            "numero": "CL3",
+            "article": "Article 1er",
+            "dispositif": "À l'alinéa 4, supprimer les mots : « à titre expérimental ».",
+        },
+    ]
+    res_enabled = classer_par_regles(lot_generique, use_golden_reference=True)
+    by_num_enabled = {a["numero"]: a for a in res_enabled["amendements"]}
+    assert by_num_enabled["AC1"]["statut"] == "Discussion commune"
+    assert by_num_enabled["AC1"]["cible_numero"] == "AC76"
+
+    resp_ok = client.post(
+        "/api/v2/classer-regles",
+        json={"amendements": sous_ensemble_jop, "use_golden_reference": False},
+    )
+    assert resp_ok.status_code == 200
+    resp_by_num = {a["numero"]: a for a in resp_ok.json()["amendements"]}
+    assert resp_by_num["AC1"]["statut"] == "Isolé"
+    assert resp_by_num["CL3"]["statut"] == "Isolé"
+
+    resp_bad = client.post(
+        "/api/v2/classer-regles",
+        json={"amendements": sous_ensemble_jop, "use_golden_reference": "oui"},
+    )
+    assert resp_bad.status_code == 422

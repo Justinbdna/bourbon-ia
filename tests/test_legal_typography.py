@@ -255,3 +255,50 @@ def test_endpoint_get_export_prejaune():
     assert "prejaune_seance.rtf" in response.headers.get("content-disposition", "")
     assert response.text.startswith(r"{\rtf1\ansi")
     assert r"\pard" in response.text
+
+
+def test_export_prejaune_stateless_sans_fuite_inter_session():
+    import api.index as api_index
+
+    assert not hasattr(api_index, "_LAST_SESSION_AMENDMENTS")
+
+    client = TestClient(app)
+    resp_classer = client.post(
+        "/api/v2/classer-regles",
+        json={
+            "amendements": [
+                {
+                    "id": "CONF-9999",
+                    "numero": "9999",
+                    "article": "Article 1er",
+                    "dispositif": "CONFIDENTIEL_SESSION_A_99999 : Supprimer cet article.",
+                    "expose_sommaire": "Exposé confidentiel session A.",
+                }
+            ]
+        },
+    )
+    assert resp_classer.status_code == 200
+
+    resp_get = client.get("/api/v2/export-prejaune")
+    assert resp_get.status_code == 200
+    assert "CONFIDENTIEL_SESSION_A_99999" not in resp_get.text
+    assert "9999" not in resp_get.text
+
+    resp_post = client.post(
+        "/api/v2/export-prejaune",
+        json={
+            "amendements": [
+                {
+                    "id": "EXP-777",
+                    "numero": "777",
+                    "article": "Article 2",
+                    "auteurs": ["Mme Test"],
+                    "groupe_politique": "NI",
+                    "dispositif": "STATELESS_EXPORT_OK_777 : Compléter cet article.",
+                    "expose_sommaire": "Export explicite stateless.",
+                }
+            ]
+        },
+    )
+    assert resp_post.status_code == 200
+    assert "STATELESS_EXPORT_OK_777" in resp_post.text
