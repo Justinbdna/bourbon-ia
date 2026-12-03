@@ -1,3 +1,26 @@
+import { useState, useEffect } from 'react'
+
+/**
+ * Chronomètre isolé : évite de déclencher un re-rendu global d'App chaque seconde
+ * pendant une classification longue (ex. 25k amendements).
+ */
+function ElapsedTimer() {
+  const [elapsed, setElapsed] = useState(0)
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setElapsed((s) => s + 1)
+    }, 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  return (
+    <span className="text-[10px] sm:text-xs text-slate-500 flex items-center gap-1 animate-pulse">
+      Temps écoulé : {elapsed} s
+    </span>
+  )
+}
+
 export default function ClassifyButton({ disabled, loading, error, warnings = [], onClick, onStop, isReasoningMode, onToggleReasoning, progressInfo }) {
   return (
     <div className="rounded-lg border border-ink-300 bg-white dark:bg-surface dark:border-ink-700 p-5">
@@ -29,9 +52,7 @@ export default function ClassifyButton({ disabled, loading, error, warnings = []
                     🧠 L'IA analyse l'amendement {progressInfo.current || 0} sur {progressInfo.total}...
                   </span>
                 )}
-                <span className="text-[10px] sm:text-xs text-slate-500 flex items-center gap-1 animate-pulse">
-                  Temps écoulé : {progressInfo?.elapsed || 0} s
-                </span>
+                <ElapsedTimer />
               </div>
               <button
                 type="button"

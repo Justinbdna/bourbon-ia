@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import ScrollableText from './ScrollableText'
 import ImpactBadge from './ImpactBadge'
 import GroupeBadge from './GroupeBadge'
@@ -9,7 +9,14 @@ import IdentiqueAlert from './amendment/IdentiqueAlert'
 import SkeletonLoader from './amendment/SkeletonLoader'
 import EUCompliancePanel from './amendment/EUCompliancePanel'
 import ResumeIA from './amendment/ResumeIA'
+import ConcurrentSelector from './amendment/ConcurrentSelector'
 import { analyzeSurtransposition, runDeepAudit } from '../api/classify'
+
+const NUMBER_COLLATOR = new Intl.Collator('fr', { numeric: true })
+
+const getCibleOptionValue = (c) => String(c.numero || c.id)
+const formatCibleOptionLabel = (c) => `N° ${c.numero || c.id} (${c.article})`
+const getCompareOptionValue = (c) => String(c.id ?? c.uid)
 
 export function formatCleanArticleHeading(article) {
   if (!article) return 'Article —'
@@ -142,9 +149,15 @@ export default function AmendmentDetail({
       const memeArtX = x.article === a.article ? 0 : 1
       const memeArtY = y.article === a.article ? 0 : 1
       if (memeArtX !== memeArtY) return memeArtX - memeArtY
-      return (x.numero || '').localeCompare(y.numero || '', 'fr', { numeric: true })
+      return NUMBER_COLLATOR.compare(String(x.numero || ''), String(y.numero || ''))
     })
   }, [concurrents, a.article])
+
+  const formatCompareOptionLabel = useCallback(
+    (c) =>
+      `${c.article === a.article ? '🎯 ' : ''}N° ${c.numero || c.id} (${c.auteur_nom || c.auteurs?.[0] || 'Inconnu'} - ${c.groupe_politique || c.groupe || '—'})`,
+    [a.article]
+  )
 
   const targetAmd = useMemo(() => {
     if (!compareId) return null
@@ -527,25 +540,23 @@ export default function AmendmentDetail({
             </select>
 
             {concurrentsTries.length > 0 && ((res?.statut || a.statut) === 'Discussion commune' || (res?.statut || a.statut) === 'Identique') && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-slate-600 dark:text-slate-400">Cible :</span>
-                <select
-                  data-testid="select-arbitrage-cible"
+                <ConcurrentSelector
+                  key={`cible-${amendmentKey}`}
+                  testId="select-arbitrage-cible"
+                  concurrents={concurrentsTries}
                   value={a.cible_numero || res?.cible_numero || res?.id_discussion_cible || ''}
-                  onChange={(e) => {
+                  onChange={(val) => {
                     if (onArbitrage) {
-                      onArbitrage(a.id ?? a.uid, res?.statut || a.statut || 'Discussion commune', e.target.value || null)
+                      onArbitrage(a.id ?? a.uid, res?.statut || a.statut || 'Discussion commune', val || null)
                     }
                   }}
-                  className="h-8 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
-                >
-                  <option value="">Aucune cible spécifique</option>
-                  {concurrentsTries.map((c) => (
-                    <option key={c.id ?? c.uid} value={c.numero || c.id}>
-                      N° {c.numero || c.id} ({c.article})
-                    </option>
-                  ))}
-                </select>
+                  emptyLabel="Aucune cible spécifique"
+                  getOptionValue={getCibleOptionValue}
+                  formatOptionLabel={formatCibleOptionLabel}
+                  ariaLabel="Filtrer les amendements cibles"
+                />
               </div>
             )}
           </div>
@@ -581,26 +592,26 @@ export default function AmendmentDetail({
                 ⚖️ Comparer avec le texte de loi initial
               </button>
               {concurrentsTries.length > 0 && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <label className="text-xs text-slate-600 dark:text-slate-400 font-medium">
                     Concurrent :
                   </label>
-                  <select
+                  <ConcurrentSelector
+                    key={`compare-${amendmentKey}`}
+                    testId="select-comparateur-concurrent"
+                    concurrents={concurrentsTries}
                     value={compareId || ''}
-                    onChange={(e) => {
-                      const val = e.target.value || null
+                    onChange={(rawVal) => {
+                      const val = rawVal || null
                       setCompareId(val)
                       if (val) setCompareWithLaw(false)
                     }}
-                    className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
-                  >
-                    <option value="">Texte seul</option>
-                    {concurrentsTries.map((c) => (
-                      <option key={c.id ?? c.uid} value={c.id ?? c.uid}>
-                        {c.article === a.article ? '🎯 ' : ''}N° {c.numero || c.id} ({c.auteur_nom || c.auteurs?.[0] || 'Inconnu'} - {c.groupe_politique || c.groupe || '—'})
-                      </option>
-                    ))}
-                  </select>
+                    emptyLabel="Texte seul"
+                    getOptionValue={getCompareOptionValue}
+                    formatOptionLabel={formatCompareOptionLabel}
+                    selectClassName="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
+                    ariaLabel="Filtrer les amendements concurrents"
+                  />
                 </div>
               )}
             </div>

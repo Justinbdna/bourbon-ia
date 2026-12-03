@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import ImpactBadge from './ImpactBadge'
 import GroupeBadge from './GroupeBadge'
 import CommissionKeywords from './amendment/CommissionKeywords'
@@ -97,6 +97,7 @@ export function filtrerAmendements(amendments = [], filtre = {}) {
 
 export default function AmendmentTable({ amendments, source, selectedId, onSelect, onReorder, onDelete, onDeleteDoublons, onArbitrage, isClassifying, onExportJson }) {
   const [currentPage, setCurrentPage] = useState(0)
+  const [pageInput, setPageInput] = useState('1')
   const [filtre, setFiltre] = useState({ article: '', groupe: '', motCle: '', auteur: '' })
   const [masquerEcartes, setMasquerEcartes] = useState(false)
   // Catégorie choisie dans le bandeau de bilan ('' = toutes).
@@ -190,8 +191,16 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
     setCurrentPage(0)
   }
 
-  // Calculé AVANT le return conditionnel (règle des hooks, erreur React #310).
+  // Calculés AVANT le return conditionnel (règle des hooks, erreur React #310).
   const bilan = useMemo(() => calculerBilan(amendments), [amendments])
+  const idsDoublons = useMemo(() => amendments.filter(estDoublon).map((a) => a.id), [amendments])
+
+  const totalPages = Math.max(1, Math.ceil(filtres.length / PAGE_SIZE))
+  const safePage = Math.min(currentPage, totalPages - 1)
+
+  useEffect(() => {
+    setPageInput(String(safePage + 1))
+  }, [safePage])
 
   if (amendments.length === 0) {
     return (
@@ -203,12 +212,20 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
     )
   }
 
-  const totalPages = Math.max(1, Math.ceil(filtres.length / PAGE_SIZE))
-  const safePage = Math.min(currentPage, totalPages - 1)
   const startIdx = safePage * PAGE_SIZE
   const pageItems = filtres.slice(startIdx, startIdx + PAGE_SIZE)
 
-  const idsDoublons = amendments.filter(estDoublon).map((a) => a.id)
+  function handlePageJump(e) {
+    if (e) e.preventDefault()
+    const parsed = parseInt(pageInput, 10)
+    if (Number.isNaN(parsed)) {
+      setPageInput(String(safePage + 1))
+      return
+    }
+    const clamped = Math.max(0, Math.min(totalPages - 1, parsed - 1))
+    setCurrentPage(clamped)
+    setPageInput(String(clamped + 1))
+  }
 
   // Les index transmis sont ceux de la liste complète (cf. `filtres`).
   function handleDragStart(e, index) {
@@ -524,11 +541,33 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
 
       {/* ── PAGINATION ── */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t border-ink-200 dark:border-ink-700 bg-slate-50 dark:bg-[#12131A] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-200 dark:border-ink-700 bg-slate-50 dark:bg-[#12131A] px-4 py-3">
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Page {safePage + 1} / {totalPages} — Amendements {startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, filtres.length)} sur {filtres.length}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <form onSubmit={handlePageJump} className="inline-flex items-center gap-1.5">
+              <label htmlFor="page-jump-input" className="text-xs text-slate-500 dark:text-slate-400">
+                Page
+              </label>
+              <input
+                id="page-jump-input"
+                type="number"
+                min={1}
+                max={totalPages}
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                onBlur={handlePageJump}
+                aria-label="Aller à la page"
+                className="w-16 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B0C10] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
+              />
+              <button
+                type="submit"
+                className="rounded-md border border-slate-300 dark:border-slate-600 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                Aller
+              </button>
+            </form>
             <button
               type="button"
               disabled={safePage === 0}
