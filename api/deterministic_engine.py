@@ -665,11 +665,17 @@ def process_deterministic_sorting(
                 f"(id: {amend.id_discussion_identique or 'non spécifié'})."
             )
 
+    # Pré-calcul unique du drapeau boilerplate/vide pour éviter 6 appels redondants dans les phases suivantes
+    boilerplate_flags = [
+        is_boilerplate_or_empty(a.dispositif_clean) or is_boilerplate_or_empty(a.dispositif_raw)
+        for a in amendments
+    ]
+
     # ── Phase 2bis : Filtrage des faux identiques (textes non signifiants / boilerplate) ──
-    for amend in amendments:
+    for idx, amend in enumerate(amendments):
         if amend.statut_mecanique == StatutMecanique.IDENTIQUE_OFFICIEL:
             continue
-        if is_boilerplate_or_empty(amend.dispositif_clean) or is_boilerplate_or_empty(amend.dispositif_raw):
+        if boilerplate_flags[idx]:
             amend.statut_mecanique = StatutMecanique.ISOLE_MECANIQUE
             amend.skip_llm = True
             amend.alerte_couleur = "gris"
@@ -681,7 +687,7 @@ def process_deterministic_sorting(
     for idx, amend in enumerate(amendments):
         if amend.statut_mecanique in (StatutMecanique.IDENTIQUE_OFFICIEL, StatutMecanique.ISOLE_MECANIQUE):
             continue
-        if is_boilerplate_or_empty(amend.dispositif_clean) or is_boilerplate_or_empty(amend.dispositif_raw):
+        if boilerplate_flags[idx]:
             continue
 
         composite_key = f"{amend.dispositif_clean}||{amend.article_vise}"
@@ -729,9 +735,9 @@ def process_deterministic_sorting(
     # ── Phase 4 : Clustering mécanique par zone d'impact & Aiguillage des cas complexes ──
     # Partitionnement par clé composite (article, point_impact, alinéa) pour les amendements actifs
     zone_groups: dict[str, list[EnrichedAmendment]] = defaultdict(list)
-    for amend in amendments:
+    for idx, amend in enumerate(amendments):
         # Les amendements boilerplate/irrecevables sont déjà isolés et ne concurrencent personne
-        if is_boilerplate_or_empty(amend.dispositif_clean) or is_boilerplate_or_empty(amend.dispositif_raw):
+        if boilerplate_flags[idx]:
             continue
         zone_key = get_impact_zone_key(amend)
         zone_groups[zone_key].append(amend)
@@ -776,12 +782,12 @@ def process_deterministic_sorting(
     # d'IA, sont regroupés en discussion commune sans passer par l'IA. Les
     # identiques, doublons et amendements irrecevables / retirés / vides
     # gardent leur statut.
-    for amend in amendments:
+    for idx, amend in enumerate(amendments):
         if amend.commission_ref != ORGANE_SEANCE:
             continue
         if amend.statut_mecanique not in (StatutMecanique.NOUVEAU, StatutMecanique.ISOLE_MECANIQUE):
             continue
-        if is_boilerplate_or_empty(amend.dispositif_clean) or is_boilerplate_or_empty(amend.dispositif_raw):
+        if boilerplate_flags[idx]:
             continue
         amend.statut_mecanique = StatutMecanique.SEANCE_PLENIERE
         amend.skip_llm = True
