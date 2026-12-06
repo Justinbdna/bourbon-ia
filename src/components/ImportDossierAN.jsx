@@ -69,7 +69,7 @@ export default function ImportDossierAN({ onImport, onClose }) {
     })
   }
 
-  const champ = 'rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-1.5 text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40'
+  const champ = 'min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-3 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40'
 
   return (
     <div className="mt-4 rounded-md border border-ink-200 dark:border-ink-700 bg-slate-50/60 dark:bg-[#12131A]/60 p-3 sm:p-4">
@@ -84,11 +84,11 @@ export default function ImportDossierAN({ onImport, onClose }) {
           value={recherche}
           onChange={(e) => setRecherche(e.target.value)}
           placeholder="Titre du texte (ex. : jeux Olympiques, logement…)"
-          className={`${champ} flex-1`}
+          className={`${champ} flex-1 min-w-0`}
         />
         <button
           type="submit"
-          className="rounded-md bg-[#D91227] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#b80f21] transition-colors"
+          className="min-h-[44px] touch-manipulation rounded-md bg-[#D91227] px-4 py-2 text-sm font-medium text-white hover:bg-[#b80f21] transition-colors"
         >
           Rechercher
         </button>
@@ -112,11 +112,11 @@ export default function ImportDossierAN({ onImport, onClose }) {
           <button
             type="button"
             onClick={() => { setDossier(null); setLiasses(null) }}
-            className="text-xs font-medium text-[#D91227] hover:underline"
+            className="inline-flex items-center min-h-[44px] px-1 text-xs font-medium text-[#D91227] hover:underline touch-manipulation"
           >
             ← Autres dossiers
           </button>
-          <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-plume">{dossier.titre}</p>
+          <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-plume break-words">{dossier.titre}</p>
           {liasses && liasses.length === 0 && (
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Aucun amendement déposé à l'Assemblée sur ce dossier pour l'instant.</p>
           )}
@@ -128,9 +128,9 @@ export default function ImportDossierAN({ onImport, onClose }) {
                     type="button"
                     disabled={Boolean(chargement)}
                     onClick={() => importer(l)}
-                    className="w-full flex items-center justify-between gap-3 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B0C10] px-3 py-2 text-left text-sm hover:border-[#D91227] disabled:opacity-50 transition-colors"
+                    className="w-full min-h-[44px] touch-manipulation flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B0C10] px-3 py-2 text-left text-sm hover:border-[#D91227] disabled:opacity-50 transition-colors"
                   >
-                    <span className="text-slate-800 dark:text-slate-200">{l.libelle}</span>
+                    <span className="text-slate-800 dark:text-slate-200 min-w-0 break-words">{l.libelle}</span>
                     <span className="shrink-0 text-xs font-semibold text-[#D91227]">Importer {l.nb} amendement{l.nb > 1 ? 's' : ''} →</span>
                   </button>
                 </li>
@@ -151,10 +151,10 @@ export default function ImportDossierAN({ onImport, onClose }) {
                 <button
                   type="button"
                   onClick={() => choisirDossier(d)}
-                  className="w-full px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-900/60 transition-colors"
+                  className="w-full min-h-[44px] touch-manipulation px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-900/60 transition-colors"
                 >
-                  <span className="block text-sm text-slate-900 dark:text-plume">{d.titre}</span>
-                  <span className="block text-xs text-ink-500 dark:text-ink-300">
+                  <span className="block text-sm text-slate-900 dark:text-plume break-words">{d.titre}</span>
+                  <span className="block text-xs text-ink-500 dark:text-ink-300 break-words">
                     {[d.type, d.statut, d.date_dernier_acte && `dernier acte le ${d.date_dernier_acte.split('-').reverse().join('/')}`].filter(Boolean).join(' · ')}
                   </span>
                 </button>

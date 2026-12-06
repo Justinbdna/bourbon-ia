@@ -39,7 +39,7 @@ function ExtraitDispositif({ text }) {
         aria-expanded={deplie}
         // La ligne est cliquable (sélection) et déplaçable : on isole le clic.
         onClick={(e) => { e.stopPropagation(); setDeplie((v) => !v) }}
-        className="whitespace-nowrap text-xs font-medium text-[#D91227] hover:underline"
+        className="inline-flex items-center min-h-[44px] px-1.5 -my-2 whitespace-nowrap text-xs font-medium text-[#D91227] hover:underline touch-manipulation"
       >
         {deplie ? 'Voir moins' : 'Voir plus'}
       </button>
@@ -95,7 +95,20 @@ export function filtrerAmendements(amendments = [], filtre = {}) {
   })
 }
 
-export default function AmendmentTable({ amendments, source, selectedId, onSelect, onReorder, onDelete, onDeleteDoublons, onArbitrage, isClassifying, onExportJson }) {
+export default function AmendmentTable({
+  amendments,
+  source,
+  selectedId,
+  onSelect,
+  onReorder,
+  onDelete,
+  onDeleteDoublons,
+  onArbitrage,
+  isClassifying,
+  onExportJson,
+  onVisibleIdsChange,
+  onJumpToDetail,
+}) {
   const [currentPage, setCurrentPage] = useState(0)
   const [pageInput, setPageInput] = useState('1')
   const [filtre, setFiltre] = useState({ article: '', groupe: '', motCle: '', auteur: '' })
@@ -103,6 +116,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
   // Catégorie choisie dans le bandeau de bilan ('' = toutes).
   const [categorieFiltre, setCategorieFiltre] = useState('')
   const [tri, setTri] = useState('recent')
+  const [openReasoningId, setOpenReasoningId] = useState(null)
 
   // Options de la recherche : mots-clés, auteurs, articles et groupes distincts.
   const optionsRecherche = useMemo(() => {
@@ -194,6 +208,11 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
   // Calculés AVANT le return conditionnel (règle des hooks, erreur React #310).
   const bilan = useMemo(() => calculerBilan(amendments), [amendments])
   const idsDoublons = useMemo(() => amendments.filter(estDoublon).map((a) => a.id), [amendments])
+  const visibleIds = useMemo(() => filtres.map(({ a }) => a.id), [filtres])
+
+  useEffect(() => {
+    if (onVisibleIdsChange) onVisibleIdsChange(visibleIds)
+  }, [visibleIds, onVisibleIdsChange])
 
   const totalPages = Math.max(1, Math.ceil(filtres.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages - 1)
@@ -268,13 +287,13 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
             Trier :
             <select
               value={tri}
               onChange={(e) => { setTri(e.target.value); setCurrentPage(0) }}
-              className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
+              className="min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
             >
               {TRIS.map((t) => <option key={t.cle} value={t.cle}>{t.libelle}</option>)}
             </select>
@@ -284,7 +303,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
               type="button"
               onClick={() => onDeleteDoublons(idsDoublons)}
               title="Retire les copies redéposées par le même auteur devant la même commission ; l'amendement d'origine est conservé."
-              className="shrink-0 rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50 transition-colors whitespace-nowrap"
+              className="shrink-0 min-h-[44px] touch-manipulation rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50 transition-colors whitespace-nowrap"
             >
               Supprimer les doublons ({idsDoublons.length})
             </button>
@@ -296,7 +315,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
               setMasquerEcartes(v => !v)
               setCurrentPage(0)
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+            className={`inline-flex items-center gap-1.5 min-h-[44px] touch-manipulation px-3 py-2 text-xs font-semibold rounded-md border transition-colors text-left ${
               masquerEcartes
                 ? 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700 shadow-sm'
                 : 'bg-white text-slate-700 border-slate-300 dark:bg-[#12131A] dark:text-slate-300 dark:border-slate-600 hover:bg-slate-50'
@@ -305,6 +324,15 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
           >
             <span>{masquerEcartes ? '⚖️ Séance seule (écartés masqués)' : '👁️ Masquer les amendements écartés'}</span>
           </button>
+          {selectedId != null && onJumpToDetail && (
+            <button
+              type="button"
+              onClick={onJumpToDetail}
+              className="lg:hidden inline-flex items-center gap-1.5 min-h-[44px] touch-manipulation px-3 py-2 text-xs font-semibold rounded-md border border-[#D91227]/40 bg-[#D91227]/10 text-[#D91227] dark:bg-[#D91227]/20 dark:text-red-300 transition-colors"
+            >
+              Voir la fiche ↓
+            </button>
+          )}
         </div>
       </div>
       <BilanClassement bilan={bilan} categorieActive={categorieFiltre} onFiltrer={handleFiltrerCategorie} />
@@ -318,6 +346,9 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
         nbResultats={filtres.length}
         nbTotal={amendments.length}
       />
+      <div className="flex items-center justify-between gap-2 px-4 py-1.5 bg-slate-50 dark:bg-[#12131A] border-b border-ink-200 dark:border-ink-700 text-xs text-slate-600 dark:text-slate-400 xl:hidden">
+        <span>↔️ Faites défiler le tableau horizontalement pour voir toutes les colonnes</span>
+      </div>
       <div data-demo="tableau" className="w-full min-w-0 block overflow-x-auto scroll-thin">
         <table className="w-full border-collapse divide-y divide-gray-200 dark:divide-gray-800 text-left">
           <thead className="bg-gray-100 dark:bg-[#1A1B22] border-b border-gray-200 dark:border-gray-800">
@@ -367,7 +398,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => handleDrop(e, idx)}
                   onClick={() => onSelect && onSelect(a.id)}
-                  className={`cursor-pointer transition-colors ${isSelected ? 'bg-slate-100 dark:bg-[#1A1B22] border-l-4 border-l-[#D91227]' : 'dark:bg-[#0B0C10] hover:bg-slate-50 dark:hover:bg-gray-900/50'}`}
+                  className={`cursor-pointer touch-manipulation transition-colors ${isSelected ? 'bg-slate-100 dark:bg-[#1A1B22] border-l-4 border-l-[#D91227]' : 'dark:bg-[#0B0C10] hover:bg-slate-50 dark:hover:bg-gray-900/50'}`}
                 >
                   <td className="px-2 py-3 w-14 text-xs font-semibold text-slate-800 dark:text-slate-200 text-center align-top whitespace-nowrap" title={a.article}>
                     {formaterArticle(a.article)}
@@ -470,7 +501,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
                                 if (onArbitrage) onArbitrage(a.id, e.target.value)
                               }}
                               onClick={(e) => e.stopPropagation()}
-                              className={`cursor-pointer text-xs font-semibold rounded-full pl-2.5 pr-5 py-0.5 border appearance-none transition-all focus:outline-none focus:ring-2 focus:ring-[#D91227]/40 ${
+                              className={`cursor-pointer min-h-[44px] touch-manipulation text-xs font-semibold rounded-full pl-3 pr-6 py-2 border appearance-none transition-all focus:outline-none focus:ring-2 focus:ring-[#D91227]/40 ${
                                 (statutToDisplay || '').includes('commune')
                                   ? 'bg-purple-100 text-purple-900 border-purple-300 dark:bg-purple-950/60 dark:text-purple-200 dark:border-purple-800'
                                   : ((statutToDisplay || '').includes('identique')
@@ -487,29 +518,62 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
                               <option value="Écarté">Écarté</option>
                               <option value="Doublon">Doublon</option>
                             </select>
-                            <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[8px] text-slate-500">
+                            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[8px] text-slate-500">
                               ▼
                             </span>
                           </div>
                         )}
 
-                        {/* 💡 Tooltip Chain of Thought (inline) */}
+                        {/* 💡 Raisonnement IA (cliquable pour tactile + info-bulle au survol desktop) */}
                         {a.resultat_ia?.analyse_intention && (
                           <div className="group relative inline-flex">
-                            <span className="cursor-help text-sm" title={a.resultat_ia.analyse_intention}>💡</span>
-                            <div className="pointer-events-none absolute z-50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bottom-full right-0 mb-2 w-64 bg-slate-900 text-white text-xs rounded-lg shadow-xl p-2.5 leading-relaxed">
-                              <p className="font-semibold text-amber-300 mb-1">
-                                {(statutToDisplay === 'Identique' || a.resultat_ia.analyse_intention?.startsWith('Détecté mécaniquement')) ? '⚙️ Tri Mécanique' : '🧠 Raisonnement IA'}
-                              </p>
-                              <p>{a.resultat_ia.analyse_intention}</p>
-                              {a.resultat_ia.niveau_confiance != null && (
-                                <p className="text-slate-400 mt-1">Confiance : {(a.resultat_ia.niveau_confiance * 100).toFixed(0)}%</p>
-                              )}
-                              <div className="absolute top-full right-4 -mt-[1px] border-4 border-transparent border-t-slate-900" />
-                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setOpenReasoningId((prev) => (prev === a.id ? null : a.id))
+                              }}
+                              aria-expanded={openReasoningId === a.id}
+                              aria-label="Afficher le raisonnement de l'IA"
+                              title={a.resultat_ia.analyse_intention}
+                              className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md border text-sm transition-colors touch-manipulation ${
+                                openReasoningId === a.id
+                                  ? 'border-amber-400 bg-amber-50 dark:border-amber-600 dark:bg-amber-950/50'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12131A] hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              💡
+                            </button>
+                            {openReasoningId !== a.id && (
+                              <div className="pointer-events-none hidden [@media(hover:hover)]:block absolute z-50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bottom-full right-0 mb-2 w-64 bg-slate-900 text-white text-xs rounded-lg shadow-xl p-2.5 leading-relaxed whitespace-normal">
+                                <p className="font-semibold text-amber-300 mb-1">
+                                  {(statutToDisplay === 'Identique' || a.resultat_ia.analyse_intention?.startsWith('Détecté mécaniquement')) ? '⚙️ Tri Mécanique' : '🧠 Raisonnement IA'}
+                                </p>
+                                <p>{a.resultat_ia.analyse_intention}</p>
+                                {a.resultat_ia.niveau_confiance != null && (
+                                  <p className="text-slate-400 mt-1">Confiance : {(a.resultat_ia.niveau_confiance * 100).toFixed(0)}%</p>
+                                )}
+                                <div className="absolute top-full right-4 -mt-[1px] border-4 border-transparent border-t-slate-900" />
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
+
+                      {openReasoningId === a.id && a.resultat_ia?.analyse_intention && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-64 max-w-full whitespace-normal rounded-lg bg-slate-900 text-white text-xs p-2.5 leading-relaxed shadow-md"
+                        >
+                          <p className="font-semibold text-amber-300 mb-1">
+                            {(statutToDisplay === 'Identique' || a.resultat_ia.analyse_intention?.startsWith('Détecté mécaniquement')) ? '⚙️ Tri Mécanique' : '🧠 Raisonnement IA'}
+                          </p>
+                          <p>{a.resultat_ia.analyse_intention}</p>
+                          {a.resultat_ia.niveau_confiance != null && (
+                            <p className="text-slate-400 mt-1">Confiance : {(a.resultat_ia.niveau_confiance * 100).toFixed(0)}%</p>
+                          )}
+                        </div>
+                      )}
 
                       {/* Pastille Arbitré manuellement */}
                       {(a.arbitrage_manuel || a.arbitre_manuellement) && (
@@ -526,7 +590,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); if (onDelete) onDelete(a.id); }}
-                      className="inline-flex items-center justify-center rounded-md px-2 py-0.5 text-xs font-medium text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] touch-manipulation rounded-md border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
                       title="Retirer cet amendement de la liste de travail"
                     >
                       Retirer
@@ -559,11 +623,11 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
                 onChange={(e) => setPageInput(e.target.value)}
                 onBlur={handlePageJump}
                 aria-label="Aller à la page"
-                className="w-16 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B0C10] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
+                className="w-16 min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B0C10] px-2.5 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
               />
               <button
                 type="submit"
-                className="rounded-md border border-slate-300 dark:border-slate-600 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="min-h-[44px] min-w-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 Aller
               </button>
@@ -572,7 +636,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
               type="button"
               disabled={safePage === 0}
               onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
-              className="rounded-md border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="min-h-[44px] min-w-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               ← Précédent
             </button>
@@ -580,7 +644,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
               type="button"
               disabled={safePage >= totalPages - 1}
               onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
-              className="rounded-md border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="min-h-[44px] min-w-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               Suivant →
             </button>
@@ -603,7 +667,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
               type="button"
               disabled={amendments.length === 0}
               onClick={onExportJson}
-              className="w-full sm:w-auto rounded-md bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 px-3 py-1.5 text-xs sm:text-sm font-medium hover:bg-slate-700 dark:hover:bg-slate-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap text-center"
+              className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 px-3.5 py-2 text-xs sm:text-sm font-medium hover:bg-slate-700 dark:hover:bg-slate-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap text-center"
             >
               Exporter en JSON
             </button>
@@ -612,7 +676,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
             type="button"
             disabled={amendments.length === 0}
             onClick={handleExportEloi}
-            className="w-full sm:w-auto rounded-md bg-[#D91227] text-white px-3 py-1.5 text-xs sm:text-sm font-semibold hover:bg-[#b00f20] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap text-center shadow-xs"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-[#D91227] text-white px-3.5 py-2 text-xs sm:text-sm font-semibold hover:bg-[#b00f20] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap text-center shadow-xs"
             title="Export au format standardisé AN Éloi / LexImpact"
           >
             📋 Export Éloi (AN)
@@ -621,7 +685,7 @@ export default function AmendmentTable({ amendments, source, selectedId, onSelec
             type="button"
             disabled={amendments.length === 0}
             onClick={handleExportRtf}
-            className="w-full sm:w-auto rounded-md border border-slate-700 dark:border-slate-300 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-plume hover:bg-slate-100 dark:hover:bg-slate-800 disabled:border-ink-300 disabled:text-ink-400 disabled:cursor-not-allowed transition-colors whitespace-nowrap text-center"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md border border-slate-700 dark:border-slate-300 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-900 dark:text-plume hover:bg-slate-100 dark:hover:bg-slate-800 disabled:border-ink-300 disabled:text-ink-400 disabled:cursor-not-allowed transition-colors whitespace-nowrap text-center"
           >
             Exporter en préjaune (.rtf)
           </button>

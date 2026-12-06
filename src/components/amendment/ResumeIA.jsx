@@ -44,7 +44,7 @@ export default function ResumeIA({ amendment, aiSettings }) {
             type="button"
             onClick={lancer}
             disabled={enCours}
-            className="rounded-md border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:opacity-60 disabled:cursor-wait dark:border-indigo-800 dark:bg-[#12131A] dark:text-indigo-300 dark:hover:bg-indigo-950/50 transition-colors"
+            className="min-h-[44px] touch-manipulation rounded-md border border-indigo-300 bg-white px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:opacity-60 disabled:cursor-wait dark:border-indigo-800 dark:bg-[#12131A] dark:text-indigo-300 dark:hover:bg-indigo-950/50 transition-colors"
           >
             {enCours ? 'Résumé en cours…' : 'Résumer cet amendement'}
           </button>

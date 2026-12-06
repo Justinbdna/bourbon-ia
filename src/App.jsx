@@ -35,6 +35,7 @@ export default function App() {
   const [amendments, setAmendments] = useState([])
   const [sourceLabel, setSourceLabel] = useState(null)
   const [selectedId, setSelectedId] = useState(null)
+  const [visibleIds, setVisibleIds] = useState([])
   const [isClassifying, setIsClassifying] = useState(false)
   const [currentAnalyzing, setCurrentAnalyzing] = useState(null)
   const [classifyError, setClassifyError] = useState(null)
@@ -57,6 +58,8 @@ export default function App() {
 
   const abortRef = useRef(false)
   const abortControllerRef = useRef(null)
+  const tableSectionRef = useRef(null)
+  const detailSectionRef = useRef(null)
 
   const [aiSettings, setAiSettings] = useState({ provider: fournisseurIAParDefaut(), apiKey: '', localUrl: 'http://localhost:1234/v1' })
 
@@ -186,6 +189,39 @@ export default function App() {
     [amendments]
   )
   const selected = selectedId != null ? (amendmentsById.get(selectedId) ?? null) : null
+
+  const navigationIds = useMemo(
+    () => (visibleIds.length > 0 ? visibleIds : amendments.map((a) => a.id)),
+    [visibleIds, amendments]
+  )
+  const currentNavIndex = selectedId != null ? navigationIds.indexOf(selectedId) : -1
+  const hasPreviousAmendment = currentNavIndex > 0
+  const hasNextAmendment = currentNavIndex >= 0 && currentNavIndex < navigationIds.length - 1
+
+  function scrollToDetailOnStacked() {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      requestAnimationFrame(() => {
+        detailSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    }
+  }
+
+  function handleSelectAmendment(id) {
+    setSelectedId(id)
+    if (id != null) scrollToDetailOnStacked()
+  }
+
+  function handleBackToTable() {
+    tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  function handleNavigateAmendment(delta) {
+    if (currentNavIndex < 0) return
+    const nextIdx = currentNavIndex + delta
+    if (nextIdx >= 0 && nextIdx < navigationIds.length) {
+      setSelectedId(navigationIds[nextIdx])
+    }
+  }
 
   // Parcours unique avec sortie anticipée pour extraire les métadonnées de lot.
   const { firstDossierRef, premierUidAmendement, firstTitle } = useMemo(() => {
@@ -448,46 +484,47 @@ export default function App() {
   let sovereigntyBadge = null
   if (aiSettings.provider === 'local') {
     sovereigntyBadge = (
-      <span className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors">
-        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-        IA Locale (Souveraine)
+      <span className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors max-w-full">
+        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+        <span>IA Locale (Souveraine)</span>
       </span>
     )
   } else if (aiSettings.provider === 'groq') {
     sovereigntyBadge = (
-      <span className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors">
-        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
-        Clé API (Personnalisée)
+      <span className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors max-w-full">
+        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
+        <span>Clé API (Personnalisée)</span>
       </span>
     )
   } else {
     sovereigntyBadge = (
-      <span className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-400 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors">
-        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
-        Groq (Démo non-souveraine)
+      <span className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-400 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors max-w-full">
+        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0"></span>
+        <span>Groq (Démo non-souveraine)</span>
       </span>
     )
   }
 
   if (hasEntered) {
+    const tabletSplitActive = Boolean(selected && !demoActive)
     return (
-      <div className="min-h-screen bg-white dark:bg-[#0B0C10]">
+      <div className="min-h-screen bg-white dark:bg-[#0B0C10] overflow-x-clip">
       <header className="bg-[#F8F9FA] dark:bg-[#1A1B22] text-slate-800 dark:text-white border-b border-neutral-200/80 dark:border-gray-800 transition-colors">
         <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           {/* Logo seul à gauche (double source light/dark) */}
-          <img src="/bourbon-logo-black.svg" alt="Bourbon.IA Logo" className="h-16 sm:h-24 w-auto object-contain shrink-0 dark:hidden block" />
-          <img src="/bourbon-logo-white.svg" alt="Bourbon.IA Logo" className="h-16 sm:h-24 w-auto object-contain shrink-0 hidden dark:block" />
+          <img src="/bourbon-logo-black.svg" alt="Bourbon.IA Logo" className="h-14 sm:h-24 w-auto max-w-full object-contain shrink-0 dark:hidden block" />
+          <img src="/bourbon-logo-white.svg" alt="Bourbon.IA Logo" className="h-14 sm:h-24 w-auto max-w-full object-contain shrink-0 hidden dark:block" />
 
           {/* Tout le bloc d'actions et le badge à droite avec ml-auto */}
           <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center justify-center sm:justify-end gap-2 sm:gap-4 flex-wrap">
             {sovereigntyBadge}
             
-            <div className="flex items-center gap-2 flex-wrap justify-center">
+            <div className="flex items-center gap-2 flex-wrap justify-center w-full sm:w-auto">
               {amendments.length > 0 && (
                 <button
                   type="button"
                   onClick={handleResetSession}
-                  className="bg-white dark:bg-neutral-800/50 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-neutral-200 dark:border-neutral-700/50 hover:border-rose-200 dark:hover:border-rose-500/50 text-slate-700 dark:text-neutral-300 hover:text-rose-600 dark:hover:text-rose-400 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5"
+                  className="bg-white dark:bg-neutral-800/50 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-neutral-200 dark:border-neutral-700/50 hover:border-rose-200 dark:hover:border-rose-500/50 text-slate-700 dark:text-neutral-300 hover:text-rose-600 dark:hover:text-rose-400 min-h-[44px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 touch-manipulation"
                   title="Efface l'ensemble des amendements et réinitialise le classement."
                 >
                   🗑️ Réinitialiser
@@ -498,15 +535,16 @@ export default function App() {
                 type="button"
                 onClick={lancerDemo}
                 disabled={isClassifying || demoActive}
-                className="bg-white dark:bg-neutral-800/50 hover:bg-neutral-100 dark:hover:bg-neutral-700/50 border border-neutral-200 dark:border-neutral-700/50 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                className="bg-white dark:bg-neutral-800/50 hover:bg-neutral-100 dark:hover:bg-neutral-700/50 border border-neutral-200 dark:border-neutral-700/50 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white min-h-[44px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 shrink-0 disabled:opacity-50 touch-manipulation"
                 title="Un bot présente l'outil étape par étape, puis vous rend la main."
               >
                 ▶ Démo guidée
               </button>
 
               <button
+                type="button"
                 onClick={() => setIsSettingsOpen(true)}
-                className="bg-white dark:bg-neutral-800/50 hover:bg-neutral-100 dark:hover:bg-neutral-700/50 border border-neutral-200 dark:border-neutral-700/50 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 shrink-0"
+                className="bg-white dark:bg-neutral-800/50 hover:bg-neutral-100 dark:hover:bg-neutral-700/50 border border-neutral-200 dark:border-neutral-700/50 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white min-h-[44px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 shrink-0 touch-manipulation"
                 title="Configure l'endpoint local (LM Studio) ou la clé API Cloud."
               >
                 ⚙️ Réglages IA
@@ -525,7 +563,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleLoadSample}
-              className="text-sm text-slate-700 dark:text-slate-300 underline underline-offset-2 hover:text-slate-900 dark:hover:text-slate-100"
+              className="inline-flex items-center justify-center min-h-[44px] px-3 py-2 text-sm text-slate-700 dark:text-slate-300 underline underline-offset-2 hover:text-slate-900 dark:hover:text-slate-100 touch-manipulation"
             >
               Pas de fichier sous la main ? Charger le jeu de données d'exemple
             </button>
@@ -559,22 +597,41 @@ export default function App() {
           </div>
         )}
 
-        <div className="w-full min-w-0 block space-y-6">
-          <div className="w-full min-w-0 block">
+        {/* Enchaînement fluide : empilé avec saut auto sur mobile/tablette portrait, côte-à-côte en tablette paysage (lg:), pleine largeur empilée sur desktop (xl:) */}
+        <div
+          className={`w-full min-w-0 ${
+            tabletSplitActive
+              ? 'grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-5 lg:items-start xl:block xl:space-y-6'
+              : 'block space-y-6'
+          }`}
+        >
+          <div
+            ref={tableSectionRef}
+            className={`w-full min-w-0 ${tabletSplitActive ? 'lg:col-span-7 xl:w-full' : 'block'}`}
+          >
             <AmendmentTable
               amendments={amendments}
               source={sourceLabel}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={handleSelectAmendment}
               onReorder={handleReorder}
               onDelete={handleDelete}
               onDeleteDoublons={handleDeleteDoublons}
               onArbitrage={handleArbitrage}
               isClassifying={isClassifying}
               onExportJson={handleExport}
+              onVisibleIdsChange={setVisibleIds}
+              onJumpToDetail={scrollToDetailOnStacked}
             />
           </div>
-          <div className="w-full min-w-0 block">
+          <div
+            ref={detailSectionRef}
+            className={`w-full min-w-0 ${
+              tabletSplitActive
+                ? 'lg:col-span-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto scroll-thin xl:static xl:max-h-none xl:overflow-visible xl:w-full'
+                : 'block'
+            }`}
+          >
             <AmendmentDetail
               amendment={selected}
               allAmendments={amendments}
@@ -582,6 +639,11 @@ export default function App() {
               isLoading={isClassifying && selected && !selected.resultat_ia}
               aiSettings={aiSettings}
               onArbitrage={handleArbitrage}
+              onBackToTable={handleBackToTable}
+              onNavigatePrevious={() => handleNavigateAmendment(-1)}
+              onNavigateNext={() => handleNavigateAmendment(1)}
+              hasPrevious={hasPreviousAmendment}
+              hasNext={hasNextAmendment}
             />
           </div>
 
@@ -589,7 +651,7 @@ export default function App() {
               Granularité au dossier (200+ personnes) → panneau dédié et non
               une colonne du tableau d'amendements. */}
           {(dossierRefCourant || premierUidAmendement) && (
-            <div className="w-full min-w-0 block">
+            <div className={`w-full min-w-0 ${tabletSplitActive ? 'lg:col-span-12 xl:w-full' : 'block'}`}>
               <LawParticipants
                 dossierRef={dossierRefCourant}
                 amendementUid={premierUidAmendement}
@@ -616,14 +678,14 @@ export default function App() {
       {/* ── MODALE D'ALERTE CLOUD BLOQUANTE (100% natif, zéro Radix) ── */}
       {showCloudWarning && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cloud-warning-title"
         >
-          <div className="bg-white dark:bg-[#1A1B22] rounded-xl shadow-2xl border border-red-300 dark:border-red-800 max-w-lg w-full mx-4 p-6">
+          <div className="bg-white dark:bg-[#1A1B22] rounded-xl shadow-2xl border border-red-300 dark:border-red-800 max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6">
             <div className="flex items-center gap-3 mb-4">
-              <h2 id="cloud-warning-title" className="text-lg font-bold text-red-700 dark:text-red-400">
+              <h2 id="cloud-warning-title" className="text-base sm:text-lg font-bold text-red-700 dark:text-red-400">
                 Alerte Souveraineté — Envoi Cloud
               </h2>
             </div>
@@ -638,18 +700,18 @@ export default function App() {
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
               Pour un usage confidentiel, ouvrez les ⚙️ Réglages IA et sélectionnez "IA Locale".
             </p>
-            <div className="flex items-center justify-end gap-3">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setShowCloudWarning(false)}
-                className="rounded-md border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
               >
                 Annuler
               </button>
               <button
                 type="button"
                 onClick={handleCloudConfirm}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 transition-colors"
+                className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 transition-colors"
               >
                 Je confirme l'envoi vers le Cloud
               </button>
@@ -671,28 +733,32 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0C10] text-plume flex flex-col items-center justify-center p-4 relative">
+    <div className="min-h-screen bg-[#0B0C10] text-plume flex flex-col items-center justify-between p-4 sm:p-6 overflow-x-hidden">
+      <div className="hidden sm:block" aria-hidden="true" />
 
-      <img src="/bourbon-logo-white.svg" alt="Bourbon.IA Logo" className="h-48 w-auto object-contain animate-pulse mb-10" />
-      
-      <button
-        onClick={() => setHasEntered(true)}
-        className="px-10 py-4 bg-bourbon text-white text-lg font-bold rounded-lg shadow-[0_0_25px_rgba(217,18,39,0.5)] hover:bg-red-600 hover:scale-105 transition-all duration-300"
-      >
-        Entrer dans Bourbon.IA
-      </button>
+      <div className="my-auto flex flex-col items-center w-full max-w-md py-6 text-center">
+        <img src="/bourbon-logo-white.svg" alt="Bourbon.IA Logo" className="h-32 sm:h-48 w-auto max-w-full object-contain animate-pulse mb-8 sm:mb-10" />
+        
+        <button
+          type="button"
+          onClick={() => setHasEntered(true)}
+          className="w-full max-w-xs sm:w-auto sm:max-w-none min-h-[44px] touch-manipulation px-6 sm:px-10 py-4 bg-bourbon text-white text-base sm:text-lg font-bold rounded-lg shadow-[0_0_25px_rgba(217,18,39,0.5)] hover:bg-red-600 hover:scale-105 transition-all duration-300"
+        >
+          Entrer dans Bourbon.IA
+        </button>
 
-      <button
-        type="button"
-        onClick={() => { setHasEntered(true); lancerDemo() }}
-        className="mt-5 px-6 py-2.5 border border-white/30 text-plume text-sm font-semibold rounded-lg hover:bg-white/10 transition-colors"
-      >
-        ▶ Voir la démo guidée
-      </button>
-      <p className="mt-2 text-xs text-slate-400">Un bot vous présente l'outil en deux minutes, puis vous rend la main.</p>
+        <button
+          type="button"
+          onClick={() => { setHasEntered(true); lancerDemo() }}
+          className="mt-4 sm:mt-5 w-full max-w-xs sm:w-auto sm:max-w-none min-h-[44px] touch-manipulation px-6 py-2.5 border border-white/30 text-plume text-sm font-semibold rounded-lg hover:bg-white/10 transition-colors"
+        >
+          ▶ Voir la démo guidée
+        </button>
+        <p className="mt-2.5 text-xs text-slate-400 px-2">Un bot vous présente l'outil en deux minutes, puis vous rend la main.</p>
+      </div>
 
-      <div className="absolute bottom-4 left-0 right-0 text-center text-xs text-slate-500 px-6 max-w-2xl mx-auto">
-        <p>
+      <div className="w-full text-center text-xs text-slate-500 px-2 sm:px-6 max-w-2xl mx-auto pt-4 pb-2">
+        <p className="leading-relaxed">
           💡 Note technique : L'application s'exécute par défaut en mode 100 % souverain et local (Ollama / LM Studio / Serveur Intranet). Sur la démo publique Vercel uniquement, un repli Cloud (GPT-OSS-20B via Groq) est activé à titre de démonstration.
         </p>
       </div>
