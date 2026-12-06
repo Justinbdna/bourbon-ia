@@ -225,20 +225,25 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
     >
       <div className="bg-white dark:bg-surface text-ink-900 dark:text-plume border border-ink-200 dark:border-ink-700 rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-ink-200 dark:border-ink-700 bg-slate-50/50 dark:bg-obsidienne flex justify-between items-center">
-          <h2 id="settings-title" className="text-lg font-bold text-slate-900 dark:text-plume">⚙️ Réglages IA</h2>
-          <button onClick={onClose} className="text-ink-500 hover:text-ink-700 dark:text-ink-400 dark:hover:text-plume transition-colors" aria-label="Fermer">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-ink-200 dark:border-ink-700 bg-slate-50/50 dark:bg-obsidienne flex justify-between items-center gap-2">
+          <h2 id="settings-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-plume">⚙️ Réglages IA</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md text-ink-500 hover:text-ink-700 hover:bg-slate-100 dark:text-ink-400 dark:hover:text-plume dark:hover:bg-slate-800 transition-colors touch-manipulation"
+            aria-label="Fermer"
+          >
             ✕
           </button>
         </div>
         
-        <div className="p-4 sm:p-6 space-y-6 overflow-y-auto">
+        <div className="p-4 sm:p-6 space-y-6 overflow-y-auto scroll-thin">
           <ServeurBourbon />
 
           <div className="border-t border-ink-200 dark:border-ink-700 pt-5">
@@ -247,8 +252,9 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
+              type="button"
               onClick={() => setProvider('groq_auto')}
-              className={`w-full py-2 px-2 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
+              className={`w-full min-h-[44px] touch-manipulation py-2 px-3 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
                 provider === 'groq_auto' 
                   ? 'bg-slate-100 border-slate-500 text-slate-900 dark:bg-slate-900/50 dark:border-slate-400 dark:text-plume shadow-sm' 
                   : 'bg-transparent border-ink-300 text-ink-600 hover:bg-ink-50 dark:border-ink-600 dark:text-ink-300 dark:hover:bg-ink-800'
@@ -257,8 +263,9 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
               ☁️ Groq (Démo)
             </button>
             <button
+              type="button"
               onClick={() => { setProvider('groq'); setPingStatus(null); }}
-              className={`w-full py-2 px-2 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
+              className={`w-full min-h-[44px] touch-manipulation py-2 px-3 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
                 provider === 'groq' 
                   ? 'bg-slate-100 border-slate-500 text-slate-900 dark:bg-slate-900/50 dark:border-slate-400 dark:text-plume shadow-sm' 
                   : 'bg-transparent border-ink-300 text-ink-600 hover:bg-ink-50 dark:border-ink-600 dark:text-ink-300 dark:hover:bg-ink-800'
@@ -267,8 +274,9 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
               🔑 Clé API
             </button>
             <button
+              type="button"
               onClick={() => { setProvider('local'); setPingStatus(null); }}
-              className={`w-full py-2 px-2 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
+              className={`w-full min-h-[44px] touch-manipulation py-2 px-3 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
                 provider === 'local'
                   ? 'bg-slate-100 border-slate-500 text-slate-900 dark:bg-slate-900/50 dark:border-slate-400 dark:text-plume shadow-sm' 
                   : 'bg-transparent border-ink-300 text-ink-600 hover:bg-ink-50 dark:border-ink-600 dark:text-ink-300 dark:hover:bg-ink-800'
@@ -308,7 +316,7 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
                   value={apiKey}
                   onChange={e => setApiKey(e.target.value)}
                   placeholder="gsk_..."
-                  className="w-full px-3 py-2 border border-ink-300 dark:border-ink-600 rounded-md bg-transparent text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
+                  className="w-full min-h-[44px] touch-manipulation px-3 py-2 text-base sm:text-sm border border-ink-300 dark:border-ink-600 rounded-md bg-transparent text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
                 />
                 
                 {pingStatus && provider === 'groq' && (
@@ -329,7 +337,7 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
                     <select
                       value={groqModel}
                       onChange={e => setGroqModel(e.target.value)}
-                      className="w-full px-3 py-2 border border-ink-300 dark:border-ink-600 rounded-md bg-transparent text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
+                      className="w-full min-h-[44px] touch-manipulation px-3 py-2 text-base sm:text-sm border border-ink-300 dark:border-ink-600 rounded-md bg-white dark:bg-[#12131A] text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
                     >
                       {modelsList.map(m => (
                         <option key={m.id} value={m.id}>{formatModelName(m.id)}</option>
@@ -365,7 +373,7 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
                   value={localUrl}
                   onChange={e => setLocalUrl(e.target.value)}
                   placeholder="http://localhost:1234/v1"
-                  className="w-full px-3 py-2 border border-ink-300 dark:border-ink-600 rounded-md bg-transparent text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
+                  className="w-full min-h-[44px] touch-manipulation px-3 py-2 text-base sm:text-sm border border-ink-300 dark:border-ink-600 rounded-md bg-transparent text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
                 />
                 <div className="text-xs text-neutral-600 dark:text-neutral-400 mt-3 bg-neutral-100 dark:bg-neutral-800/50 p-3 rounded-md space-y-2 border border-neutral-200 dark:border-neutral-700/50">
                   <p>💡 <strong>Mode 100 % Local & Souverain :</strong> Utilisez Ollama (<code className="font-mono">http://localhost:11434/v1</code>) ou LM Studio (<code className="font-mono">http://localhost:1234/v1</code>), ou un serveur GPU sur votre réseau local/intranet.</p>
@@ -383,7 +391,7 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
                         <select
                           value={localModel}
                           onChange={e => setLocalModel(e.target.value)}
-                          className="w-full px-3 py-2 border border-ink-300 dark:border-ink-600 rounded-md bg-transparent text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
+                          className="w-full min-h-[44px] touch-manipulation px-3 py-2 text-base sm:text-sm border border-ink-300 dark:border-ink-600 rounded-md bg-white dark:bg-[#12131A] text-ink-900 dark:text-plume focus:ring-2 focus:ring-slate-500 focus:border-slate-500 transition-all outline-none"
                         >
                           {modelsList.map(m => (
                             <option key={m.id} value={m.id}>{formatModelName(m.id)}</option>
@@ -421,14 +429,19 @@ export default function AISettingsModal({ isOpen, onClose, onSave, currentSettin
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-ink-200 dark:border-ink-700 bg-gray-50 dark:bg-surface flex justify-end gap-3">
-          <button onClick={onClose} className="px-4 py-2 text-sm font-medium text-ink-600 dark:text-ink-300 hover:text-ink-900 dark:hover:text-plume transition-colors">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-ink-200 dark:border-ink-700 bg-gray-50 dark:bg-surface flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation px-4 py-2 text-sm font-medium text-ink-600 dark:text-ink-300 hover:text-ink-900 dark:hover:text-plume transition-colors rounded-md border border-ink-200 dark:border-ink-700 sm:border-transparent"
+          >
             Annuler
           </button>
           <button 
+            type="button"
             onClick={handleSave} 
             disabled={pingStatus?.type === 'loading'}
-            className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-sm font-medium rounded-md shadow-sm transition-colors disabled:opacity-50"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation px-4 py-2 bg-slate-900 hover:bg-black dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white text-white text-sm font-medium rounded-md shadow-sm transition-colors disabled:opacity-50"
           >
             {pingStatus?.type === 'loading' ? 'Test en cours...' : 'Enregistrer'}
           </button>

@@ -73,7 +73,7 @@ export default function EUCompliancePanel({ result, defaultOpen = false }) {
         type="button"
         onClick={() => setOuvert((v) => !v)}
         aria-expanded={ouvert}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 dark:bg-slate-900/40 hover:bg-slate-100 dark:hover:bg-slate-800/50 transition-colors text-left"
+        className="w-full min-h-[44px] touch-manipulation flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 dark:bg-slate-900/40 hover:bg-slate-100 dark:hover:bg-slate-800/50 transition-colors text-left"
       >
         <span className="flex items-center gap-2 flex-wrap">
           <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">🇪🇺 Conformité européenne</span>

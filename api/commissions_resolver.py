@@ -39,9 +39,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-import unicodedata
 from pathlib import Path
 from typing import Any, Optional
+
+try:
+    from api.legal_helpers import strip_accents_unicode
+except ModuleNotFoundError:
+    from legal_helpers import strip_accents_unicode  # type: ignore
 
 logger = logging.getLogger("bourbon.commissions")
 
@@ -117,8 +121,7 @@ def _normaliser(texte: Any) -> str:
     if not texte:
         return ""
     brut = re.sub(r"<[^>]+>", " ", str(texte))
-    nfkd = unicodedata.normalize("NFKD", brut)
-    sans_accents = "".join(c for c in nfkd if not unicodedata.combining(c))
+    sans_accents = strip_accents_unicode(brut, form="NFKD")
     return re.sub(r"\s+", " ", sans_accents.lower()).strip()
 
 

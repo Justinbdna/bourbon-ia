@@ -64,7 +64,7 @@ export default function CommissionKeywords({
               aria-expanded={deplie}
               // La ligne du tableau est cliquable (sélection) : on isole le clic.
               onClick={(e) => { e.stopPropagation(); setDeplie((v) => !v); }}
-              className="inline-flex items-center px-1 py-0.5 text-[11px] font-medium text-[#D91227] hover:underline whitespace-nowrap"
+              className="inline-flex items-center min-h-[44px] px-2 -my-2 text-[11px] font-medium text-[#D91227] hover:underline whitespace-nowrap touch-manipulation"
               title={deplie ? undefined : keywords.slice(MAX_VISIBLE).join(', ')}
             >
               {deplie ? 'Voir moins' : `+${reste} Voir plus`}

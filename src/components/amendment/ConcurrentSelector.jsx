@@ -47,7 +47,7 @@ export default function ConcurrentSelector({
   getOptionValue,
   formatOptionLabel,
   testId,
-  selectClassName = 'h-8 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]',
+  selectClassName = 'min-h-[44px] touch-manipulation rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]',
   placeholder = 'Filtrer (n°, art., auteur, groupe)…',
   ariaLabel = 'Filtrer les concurrents',
 }) {
@@ -92,20 +92,20 @@ export default function ConcurrentSelector({
   }, [concurrents, query, value, getOptionValue])
 
   return (
-    <div className="inline-flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0 max-w-full">
       <input
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={placeholder}
         aria-label={ariaLabel}
-        className="h-8 w-44 sm:w-52 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
+        className="min-h-[44px] touch-manipulation w-full sm:w-52 max-w-full rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
       />
       <select
         data-testid={testId}
         value={value || ''}
         onChange={(e) => onChange?.(e.target.value)}
-        className={selectClassName}
+        className={`${selectClassName} min-h-[44px] touch-manipulation w-full sm:w-auto max-w-full`}
       >
         <option value="">{emptyLabel}</option>
         {visibleOptions.map((c) => {

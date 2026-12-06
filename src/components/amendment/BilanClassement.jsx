@@ -95,7 +95,7 @@ export default function BilanClassement({ bilan, categorieActive, onFiltrer }) {
               aria-pressed={actif}
               onClick={() => onFiltrer(actif ? '' : t.cle)}
               title={`${t.aide} Cliquer pour ${actif ? 'retirer le filtre' : 'filtrer le tableau'}.`}
-              className={`flex-1 min-w-[130px] rounded-lg border px-3 py-2 text-left transition-shadow hover:shadow-md ${t.style} ${actif ? `ring-2 ring-offset-1 dark:ring-offset-[#0B0C10] ${t.actif}` : ''}`}
+              className={`flex-1 min-w-[130px] min-h-[44px] touch-manipulation rounded-lg border px-3 py-2 text-left transition-shadow hover:shadow-md ${t.style} ${actif ? `ring-2 ring-offset-1 dark:ring-offset-[#0B0C10] ${t.actif}` : ''}`}
             >
               <span className="block text-2xl font-bold leading-tight tabular-nums">{nb}</span>
               <span className="block text-xs font-medium">{t.libelle}</span>
@@ -117,7 +117,7 @@ export default function BilanClassement({ bilan, categorieActive, onFiltrer }) {
           <button
             type="button"
             onClick={() => onFiltrer('')}
-            className="font-medium text-[#D91227] hover:underline"
+            className="inline-flex items-center min-h-[44px] px-2 font-medium text-[#D91227] hover:underline touch-manipulation"
           >
             ✕ Tout afficher
           </button>

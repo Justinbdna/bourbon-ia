@@ -404,10 +404,10 @@ export default function DemoGuidee({ actions, onTerminer }) {
   }, [suivante, onTerminer])
 
   const marge = 8
-  const bouton = 'rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors disabled:opacity-40'
+  const bouton = 'min-h-[44px] touch-manipulation rounded-md px-3 py-2 text-xs sm:text-sm font-medium transition-colors disabled:opacity-40'
 
   return (
-    <div className="fixed inset-0 z-[9000] pointer-events-none" aria-live="polite">
+    <div className="fixed inset-0 z-[9000] pointer-events-none overflow-hidden" aria-live="polite">
       {/* Voile + projecteur sur la zone commentée */}
       {cadre ? (
         <div
@@ -428,7 +428,7 @@ export default function DemoGuidee({ actions, onTerminer }) {
       <div
         role="dialog"
         aria-label="Démo guidée de Bourbon.IA"
-        className="pointer-events-auto absolute bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-xl rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1A1B22] shadow-2xl p-4 sm:p-5"
+        className="pointer-events-auto absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] max-w-xl max-h-[85vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1A1B22] shadow-2xl p-4 sm:p-5"
       >
         <div className="flex items-start justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#D91227]">
@@ -440,7 +440,7 @@ export default function DemoGuidee({ actions, onTerminer }) {
               onClick={basculerVoix}
               aria-pressed={voixActive}
               title={voixActive ? 'Couper la voix' : 'Activer la voix'}
-              className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               {voixActive ? '🔊 Voix' : '🔇 Voix coupée'}
             </button>
@@ -448,7 +448,7 @@ export default function DemoGuidee({ actions, onTerminer }) {
               type="button"
               onClick={onTerminer}
               aria-label="Quitter la démo"
-              className="text-slate-400 hover:text-slate-700 dark:hover:text-white text-lg leading-none"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md touch-manipulation text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-slate-800 text-lg leading-none"
             >
               ×
             </button>

@@ -12,13 +12,15 @@ Ces schémas servent de contrat de données entre :
 
 from __future__ import annotations
 
-import os
 from enum import Enum
-from typing import Optional
+from typing import Annotated, Any, Optional, Union
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-MAX_AMENDEMENTS_LIMIT = int(os.getenv("BOURBON_MAX_AMENDEMENTS", "25000"))
+try:
+    from api.config import MAX_AMENDEMENTS_LIMIT
+except ModuleNotFoundError:
+    from config import MAX_AMENDEMENTS_LIMIT
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -213,3 +215,151 @@ class RAGQueryRequest(BaseModel):
     min_score: float = Field(0.45, ge=0.0, le=1.0)
     source_type: Optional[str] = Field(None, max_length=100)
     doc_id: Optional[str] = Field(None, max_length=200)
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Modèles de requête FastAPI (validation Pydantic centralisée)
+# ──────────────────────────────────────────────────────────────────────────
+
+class AnalyzeRequest(BaseModel):
+    model_config = ConfigDict(use_enum_values=True)
+    amendements: list = Field(..., max_length=MAX_AMENDEMENTS_LIMIT)
+    model: str = "mac_mistral"
+    provider: str = "groq"
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+    system_prompt: Optional[str] = None
+    max_tokens: Optional[int] = None
+
+
+class AnalyzeResult(BaseModel):
+    id: str
+    statut: str
+    justification: str
+    alerte_couleur: str
+    rang: int = 0
+    groupe: Optional[dict[str, str]] = None
+
+
+class V2AnalyzeRequest(BaseModel):
+    """Payload d'entrée pour le pipeline V2."""
+    model_config = ConfigDict(use_enum_values=True)
+    amendements: list = Field(..., max_length=MAX_AMENDEMENTS_LIMIT)
+    model: str = "local-model"
+    llm_endpoint: Optional[str] = None
+    base_url: str = "http://localhost:1234/v1"  # rétrocompatibilité V1
+    api_key: str = "local-key"
+    provider: str = "local"  # "local" | "groq" (clé utilisateur) | "groq_auto" (clé serveur)
+    temperature: float = 0.1
+    max_tokens: int = 1024
+    textes_reference: dict[str, str] = Field(
+        default_factory=dict,
+        description="Texte de loi initial par article (ex: {'Article 1er': '...'})",
+    )
+
+
+class V2AnalyzeSingleRequest(V2AnalyzeRequest):
+    """Payload d'entrée pour l'analyse d'un seul amendement (avec contexte global)."""
+    target_uid: str
+
+
+class ResumeRequest(BaseModel):
+    """Payload de /api/v2/resumer : un amendement + les réglages IA (mêmes champs que V2)."""
+    amendement_uid: Optional[str] = Field(None, max_length=150)
+    article: Optional[str] = Field(None, max_length=200)
+    dispositif: str = Field("", max_length=500_000)
+    expose_sommaire: Optional[str] = Field("", max_length=500_000)
+    texte_loi_reference: Optional[str] = Field(None, max_length=500_000)
+    model: str = Field("local-model", max_length=200)
+    llm_endpoint: Optional[str] = Field(None, max_length=500)
+    base_url: str = Field("http://localhost:1234/v1", max_length=500)
+    api_key: str = Field("local-key", max_length=500)
+    provider: str = Field("local", max_length=20)
+
+
+class ClasserReglesRequest(BaseModel):
+    amendements: list[Any] = Field(..., max_length=MAX_AMENDEMENTS_LIMIT)
+    use_golden_reference: Optional[StrictBool] = None
+
+
+ClasserReglesPayload = Union[
+    ClasserReglesRequest,
+    Annotated[list[Any], Field(max_length=MAX_AMENDEMENTS_LIMIT)],
+]
+
+
+class ExportPrejauneRequest(BaseModel):
+    amendements: list[Any] = Field(default_factory=list, max_length=MAX_AMENDEMENTS_LIMIT)
+    titre: Optional[str] = Field(None, max_length=500)
+
+
+class RulesIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    rules: Optional[Union[list[dict[str, Any]], dict[str, Any], str]] = Field(
+        None, max_length=MAX_AMENDEMENTS_LIMIT
+    )
+
+
+RulesIngestPayload = Union[
+    RulesIngestRequest,
+    Annotated[list[dict[str, Any]], Field(max_length=MAX_AMENDEMENTS_LIMIT)],
+    str,
+]
+
+
+class RulesEvaluateRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    amendements: Optional[list[dict[str, Any]]] = Field(None, max_length=MAX_AMENDEMENTS_LIMIT)
+    amendement: Optional[dict[str, Any]] = None
+    texte_loi_global: Optional[str] = Field(None, max_length=500_000)
+
+
+RulesEvaluatePayload = Union[
+    RulesEvaluateRequest,
+    Annotated[list[dict[str, Any]], Field(max_length=MAX_AMENDEMENTS_LIMIT)],
+]
+
+
+class HATVPIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    declarations: Optional[list[dict[str, Any]]] = Field(None, max_length=MAX_AMENDEMENTS_LIMIT)
+
+
+HATVPIngestPayload = Union[
+    HATVPIngestRequest,
+    Annotated[list[dict[str, Any]], Field(max_length=MAX_AMENDEMENTS_LIMIT)],
+]
+
+
+class HATVPCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    amendement: Optional[dict[str, Any]] = None
+
+
+class DebunkerIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    entries: Optional[list[dict[str, Any]]] = Field(None, max_length=MAX_AMENDEMENTS_LIMIT)
+
+
+DebunkerIngestPayload = Union[
+    DebunkerIngestRequest,
+    Annotated[list[dict[str, Any]], Field(max_length=MAX_AMENDEMENTS_LIMIT)],
+]
+
+
+class DebunkerCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    amendement: Optional[dict[str, Any]] = None
+
+
+class BatchJobSubmitRequest(BaseModel):
+    amendements: list[dict[str, Any]] = Field(..., max_length=MAX_AMENDEMENTS_LIMIT)
+    texte_loi_global: Optional[str] = Field(None, max_length=500_000)
+    evaluer_regles: bool = True
+    run_async: bool = False
+
+
+BatchJobSubmitPayload = Union[
+    BatchJobSubmitRequest,
+    Annotated[list[dict[str, Any]], Field(max_length=MAX_AMENDEMENTS_LIMIT)],
+]
