@@ -170,3 +170,91 @@ def test_rag_fastapi_endpoints(tmp_path: Path, monkeypatch):
     assert query_miss.status_code == 200
     assert query_miss.json()["status"] == "no_source"
     assert query_miss.json()["answer"] == STRICT_NO_SOURCE_MESSAGE
+
+
+def test_rag_store_auto_migration_and_fts5_sync(tmp_path: Path):
+    """Vérifie la migration auto d'une ancienne base SQLite, la synchro FTS5 et delete_document."""
+    import sqlite3
+
+    db_file = tmp_path / "legacy_rag.db"
+    with sqlite3.connect(str(db_file)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE rag_chunks (
+                chunk_id TEXT PRIMARY KEY,
+                doc_id TEXT NOT NULL,
+                titre TEXT NOT NULL DEFAULT '',
+                article_ref TEXT NOT NULL DEFAULT '',
+                source_type TEXT NOT NULL DEFAULT 'general',
+                chunk_text TEXT NOT NULL,
+                embedding_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO rag_chunks (chunk_id, doc_id, titre, article_ref, source_type, chunk_text, embedding_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "legacy-1",
+                "LEG-DOC-1",
+                "Code de l'environnement",
+                "Article L. 110-1",
+                "loi",
+                "La protection des espaces naturels et des ressources en eau constitue un objectif d'intérêt général.",
+                "[]",
+                "2025-01-01T00:00:00+00:00",
+            ),
+        )
+        conn.commit()
+
+    store = PersistentRAGStore(db_path=db_file)
+    summary = store.list_sources_summary()
+    assert summary["total_chunks"] == 1
+    assert summary["fts5_enabled"] is True
+    assert summary["sqlite_vec_enabled"] is False
+
+    # Vérifie que les 5 nouvelles colonnes existent
+    with sqlite3.connect(str(db_file)) as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(rag_chunks)").fetchall()}
+        assert {"page_num", "section_path", "alinea_ref", "regle_id", "file_hash"}.issubset(cols)
+
+    res = store.query_rag("protection des espaces naturels et ressources en eau", min_score=0.45)
+    assert res["status"] == "ok"
+    assert res["results"][0]["doc_id"] == "LEG-DOC-1"
+    assert res["results"][0]["fts_rank"] == 1
+    assert res["results"][0]["rrf_score"] > 0
+    assert res["citation_verification"]["status"] == "VERIFIED"
+
+    deleted = store.delete_document("LEG-DOC-1")
+    assert deleted == 1
+    assert store.count_chunks() == 0
+    miss = store.query_rag("protection des espaces naturels", min_score=0.45)
+    assert miss["status"] == "no_source"
+    assert miss["citation_verification"]["status"] == "HORS_SOURCE_INSUFFISANTE"
+
+
+def test_mcp_rechercher_sources_rag_non_regression(tmp_path: Path):
+    """Vérifie la non-régression de l'outil MCP `rechercher_sources_rag` avec le store hybride."""
+    import api.mcp_server as mcp_server
+
+    db_file = tmp_path / "mcp_hybrid_rag.db"
+    store = PersistentRAGStore(db_path=db_file)
+    store.seed_default_corpus()
+
+    hit = mcp_server.rechercher_sources_rag(
+        "diminution des ressources publiques charge publique article 40",
+        db_path=str(db_file),
+    )
+    assert hit["status"] == "ok"
+    assert hit["results"][0]["doc_id"] == "CONST-1958"
+    assert hit["citation_verification"]["all_verified"] is True
+
+    miss = mcp_server.rechercher_sources_rag(
+        "recette secrète de la bouillabaisse marseillaise",
+        db_path=str(db_file),
+    )
+    assert miss["status"] == "no_source"
+    assert miss["answer"] == STRICT_NO_SOURCE_MESSAGE
