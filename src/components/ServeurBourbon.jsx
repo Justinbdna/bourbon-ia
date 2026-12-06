@@ -35,7 +35,7 @@ export default function ServeurBourbon() {
   }
 
   const bouton = (actif) =>
-    `w-full py-2 px-2 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
+    `w-full min-h-[44px] touch-manipulation py-2 px-3 rounded-md border font-medium text-xs sm:text-sm text-center transition-colors ${
       actif
         ? 'bg-slate-100 border-slate-500 text-slate-900 dark:bg-slate-900/50 dark:border-slate-400 dark:text-plume shadow-sm'
         : 'bg-transparent border-ink-300 text-ink-600 hover:bg-ink-50 dark:border-ink-600 dark:text-ink-300 dark:hover:bg-ink-800'
@@ -49,7 +49,7 @@ export default function ServeurBourbon() {
           Où sont traités les amendements (import, tri, envoi à l'IA).
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <button type="button" aria-pressed={mode === 'en_ligne'} onClick={() => choisir('en_ligne')} className={bouton(mode === 'en_ligne')}>
           🌐 En ligne
         </button>
@@ -66,8 +66,8 @@ export default function ServeurBourbon() {
 
       {mode === 'local' && (
         <div className="rounded-md border border-ink-200 dark:border-ink-700 bg-slate-50 dark:bg-obsidienne p-3 space-y-2 text-xs text-slate-700 dark:text-slate-300">
-          <p className="flex items-center justify-between gap-2">
-            <span>
+          <p className="flex flex-wrap items-center justify-between gap-2">
+            <span className="break-all">
               Adresse : <code className="font-mono">{SERVEUR_LOCAL}</code>
             </span>
             <span aria-live="polite" className="font-medium">
@@ -79,11 +79,11 @@ export default function ServeurBourbon() {
           {etat === 'ko' && (
             <>
               <p>Pour lancer le serveur sur ce poste (Python 3.9+), dans un terminal :</p>
-              <pre className="overflow-x-auto rounded bg-slate-900 text-slate-100 p-2 font-mono text-[11px] leading-relaxed">{`git clone https://github.com/Justinbdna/bourbon-ia.git
+              <pre className="overflow-x-auto max-w-full rounded bg-slate-900 text-slate-100 p-2 font-mono text-[11px] leading-relaxed">{`git clone https://github.com/Justinbdna/bourbon-ia.git
 cd bourbon-ia
 pip install -r requirements.txt uvicorn
 uvicorn api.index:app --port 8000`}</pre>
-              <button type="button" onClick={retester} className="font-medium text-[#D91227] hover:underline">
+              <button type="button" onClick={retester} className="inline-flex items-center min-h-[44px] px-1 font-medium text-[#D91227] hover:underline touch-manipulation">
                 Tester à nouveau
               </button>
             </>

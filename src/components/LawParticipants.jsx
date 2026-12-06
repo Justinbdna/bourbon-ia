@@ -126,7 +126,7 @@ export default function LawParticipants({ dossierRef, amendementUid, titre, limi
                   type="button"
                   onClick={() => setFiltreGroupe(actif ? null : g.groupe)}
                   title={g.libelle}
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors ${
+                  className={`inline-flex items-center gap-1.5 min-h-[44px] touch-manipulation px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
                     actif
                       ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700/50'
@@ -146,7 +146,7 @@ export default function LawParticipants({ dossierRef, amendementUid, titre, limi
               <button
                 type="button"
                 onClick={() => setFiltreGroupe(null)}
-                className="text-xs text-slate-500 underline underline-offset-2 hover:text-slate-800 dark:hover:text-slate-200"
+                className="inline-flex items-center min-h-[44px] px-2 text-xs text-slate-500 underline underline-offset-2 hover:text-slate-800 dark:hover:text-slate-200 touch-manipulation"
               >
                 réinitialiser
               </button>
@@ -191,7 +191,7 @@ export default function LawParticipants({ dossierRef, amendementUid, titre, limi
               <button
                 type="button"
                 onClick={() => setTout((v) => !v)}
-                className="text-xs text-slate-600 dark:text-slate-300 underline underline-offset-2 hover:text-slate-900 dark:hover:text-white"
+                className="inline-flex items-center min-h-[44px] px-1 text-xs text-slate-600 dark:text-slate-300 underline underline-offset-2 hover:text-slate-900 dark:hover:text-white touch-manipulation"
               >
                 {tout ? 'Réduire la liste' : `Afficher les ${participants.length} participants`}
               </button>

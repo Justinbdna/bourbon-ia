@@ -104,7 +104,7 @@ export default function ImportPanel({ onImport }) {
             data-demo="btn-assemblee"
             aria-expanded={dossierOpen}
             onClick={() => { setDossierOpen((v) => !v); setPasteOpen(false) }}
-            className="w-full sm:w-auto rounded-md bg-[#D91227] text-white hover:bg-[#b80f21] px-4 py-2 text-xs sm:text-sm font-medium transition-colors text-center"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-[#D91227] text-white hover:bg-[#b80f21] px-4 py-2 text-xs sm:text-sm font-medium transition-colors text-center"
           >
             🏛️ Depuis l'Assemblée
           </button>
@@ -112,7 +112,7 @@ export default function ImportPanel({ onImport }) {
             type="button"
             data-demo="btn-json"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full sm:w-auto rounded-md bg-slate-900 text-white hover:bg-black dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white px-4 py-2 text-xs sm:text-sm font-medium transition-colors text-center"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-slate-900 text-white hover:bg-black dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white px-4 py-2 text-xs sm:text-sm font-medium transition-colors text-center"
           >
             Importer un fichier JSON
           </button>
@@ -128,7 +128,7 @@ export default function ImportPanel({ onImport }) {
             type="button"
             data-demo="btn-coller"
             onClick={() => { setPasteOpen((v) => !v); setDossierOpen(false) }}
-            className="w-full sm:w-auto rounded-md border border-neutral-300 px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 dark:text-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 dark:hover:border-neutral-600 transition-colors text-center"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md border border-neutral-300 px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 dark:text-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 dark:hover:border-neutral-600 transition-colors text-center"
           >
             Coller du JSON
           </button>
@@ -148,18 +148,18 @@ export default function ImportPanel({ onImport }) {
             placeholder='[{ "id": "amdt-1", "article": "22", "numero": "1", ... }]'
             className="w-full rounded-md border border-ink-300 p-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-slate-900"
           />
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={handlePasteSubmit}
-              className="rounded-md bg-slate-900 text-white hover:bg-black dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white px-3 py-1.5 text-sm font-medium transition-colors"
+              className="min-h-[44px] touch-manipulation rounded-md bg-slate-900 text-white hover:bg-black dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white px-4 py-2 text-sm font-medium transition-colors"
             >
               Charger
             </button>
             <button
               type="button"
               onClick={() => { setPasteOpen(false); setPasteValue(''); setError(null) }}
-              className="rounded-md px-3 py-1.5 text-sm font-medium text-ink-500 dark:text-ink-300 hover:bg-ink-100 dark:hover:bg-ink-800"
+              className="min-h-[44px] touch-manipulation rounded-md px-4 py-2 text-sm font-medium text-ink-500 dark:text-ink-300 hover:bg-ink-100 dark:hover:bg-ink-800"
             >
               Annuler
             </button>
@@ -170,12 +170,12 @@ export default function ImportPanel({ onImport }) {
       {/* ── MODALE D'ERREUR 100% NATIVE (zéro Radix) ── */}
       {error && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="import-error-title"
         >
-          <div className="bg-white dark:bg-[#1A1B22] rounded-xl shadow-2xl border border-red-300 dark:border-red-800 max-w-sm w-full mx-4 p-6">
+          <div className="bg-white dark:bg-[#1A1B22] rounded-xl shadow-2xl border border-red-300 dark:border-red-800 max-w-sm w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6">
             <div className="flex items-center gap-3 mb-4">
               <h2 id="import-error-title" className="text-lg font-bold text-red-700 dark:text-red-400">
                 Erreur d'importation
@@ -188,7 +188,7 @@ export default function ImportPanel({ onImport }) {
               <button
                 type="button"
                 onClick={() => setError(null)}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 transition-colors"
+                className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 transition-colors"
               >
                 Fermer
               </button>

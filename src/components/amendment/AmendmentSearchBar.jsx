@@ -23,8 +23,10 @@ export default function AmendmentSearchBar({
   const [groupe, setGroupe] = useState(filtre?.groupe ?? '');
   const [motCle, setMotCle] = useState(filtre?.motCle ?? '');
   const [auteur, setAuteur] = useState(filtre?.auteur ?? '');
+  const [filtresOuverts, setFiltresOuverts] = useState(false);
 
   const filtreActif = Boolean(filtre?.article || filtre?.groupe || filtre?.motCle || filtre?.auteur);
+  const nbFiltresActifs = [filtre?.article, filtre?.groupe, filtre?.motCle, filtre?.auteur].filter(Boolean).length;
 
   function soumettre(e) {
     e.preventDefault();
@@ -51,7 +53,34 @@ export default function AmendmentSearchBar({
       aria-label="Rechercher des amendements"
       className="w-full min-w-0 border-b border-ink-200 dark:border-ink-700 bg-white dark:bg-surface px-4 py-3"
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+      {/* En mobile (375–639px), barre de filtres repliable proprement pour préserver la hauteur d'écran */}
+      <div className="flex sm:hidden items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="toggle-mobile-filters"
+          onClick={() => setFiltresOuverts((v) => !v)}
+          aria-expanded={filtresOuverts}
+          aria-controls="amendment-search-filters"
+          className="w-full min-h-[44px] touch-manipulation inline-flex items-center justify-between gap-2 rounded-md border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-[#12131A] px-3 py-2 text-sm font-medium text-slate-800 dark:text-slate-200"
+        >
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <span>🔍 Filtres &amp; recherche</span>
+            {nbFiltresActifs > 0 && (
+              <span className="inline-flex items-center rounded-full bg-[#D91227] px-2 py-0.5 text-xs font-semibold text-white">
+                {nbFiltresActifs}
+              </span>
+            )}
+          </span>
+          <span className={`shrink-0 transition-transform ${filtresOuverts ? 'rotate-180' : ''}`} aria-hidden="true">
+            ▾
+          </span>
+        </button>
+      </div>
+
+      <div
+        id="amendment-search-filters"
+        className={`${filtresOuverts ? 'grid mt-3' : 'hidden'} sm:grid sm:mt-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end`}
+      >
         {/* 1. Article */}
         <label className="flex flex-col gap-1 min-w-0">
           <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Article</span>
@@ -65,7 +94,7 @@ export default function AmendmentSearchBar({
                 onRechercher({ article: val, groupe: groupe.trim(), motCle, auteur: auteur.trim() });
               }
             }}
-            className="w-full min-w-0 h-9 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-1.5 text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
+            className="w-full min-w-0 max-w-full min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
           >
             <option value="">Tous les articles</option>
             {articles.map(({ article: artNom, nb }) => (
@@ -89,7 +118,7 @@ export default function AmendmentSearchBar({
                 onRechercher({ article: article.trim(), groupe: val, motCle, auteur: auteur.trim() });
               }
             }}
-            className="w-full min-w-0 h-9 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-1.5 text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
+            className="w-full min-w-0 max-w-full min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
           >
             <option value="">Tous les groupes</option>
             {groupes.map(({ groupe: grpNom, nb }) => (
@@ -106,7 +135,7 @@ export default function AmendmentSearchBar({
           <select
             value={motCle}
             onChange={(e) => setMotCle(e.target.value)}
-            className="w-full min-w-0 h-9 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-1.5 text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
+            className="w-full min-w-0 max-w-full min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
           >
             <option value="">Tous les thèmes</option>
             {motsCles.map(({ mot, nb }) => (
@@ -127,7 +156,7 @@ export default function AmendmentSearchBar({
             placeholder="Nom de l'auteur…"
             list="amendment-search-auteurs"
             autoComplete="off"
-            className="w-full min-w-0 h-9 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-1.5 text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
+            className="w-full min-w-0 max-w-full min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D91227]/40"
           />
           <datalist id="amendment-search-auteurs">
             {auteurs.map((nom) => (
@@ -137,10 +166,10 @@ export default function AmendmentSearchBar({
         </label>
 
         {/* 5. Boutons d'action */}
-        <div className="flex items-center gap-2 h-9">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:col-span-2 lg:col-span-1">
           <button
             type="submit"
-            className="h-9 rounded-md bg-[#D91227] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#b80f21] transition-colors shadow-xs"
+            className="flex-1 sm:flex-none min-h-[44px] touch-manipulation rounded-md bg-[#D91227] px-4 py-2 text-sm font-medium text-white hover:bg-[#b80f21] transition-colors shadow-xs"
           >
             Filtrer
           </button>
@@ -148,7 +177,7 @@ export default function AmendmentSearchBar({
             type="button"
             onClick={reinitialiser}
             disabled={!filtreActif && !article && !groupe && !motCle && !auteur}
-            className="h-9 rounded-md border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="flex-1 sm:flex-none min-h-[44px] touch-manipulation rounded-md border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             Réinitialiser
           </button>

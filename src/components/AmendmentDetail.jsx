@@ -94,6 +94,11 @@ export default function AmendmentDetail({
   aiSettings,
   onArbitrage,
   initialCompareWithLaw = false,
+  onBackToTable,
+  onNavigatePrevious,
+  onNavigateNext,
+  hasPrevious = false,
+  hasNext = false,
 }) {
   const [euCompliance, setEuCompliance] = useState(amendment?.eu_compliance || null)
   const [compareId, setCompareId] = useState(null)
@@ -101,6 +106,7 @@ export default function AmendmentDetail({
   const [deepAudit, setDeepAudit] = useState(null)
   const [deepAuditLoading, setDeepAuditLoading] = useState(false)
   const [deepAuditError, setDeepAuditError] = useState(null)
+  const [showReasoning, setShowReasoning] = useState(false)
 
   const amendmentKey = amendment?.uid ?? amendment?.id ?? null
 
@@ -108,6 +114,7 @@ export default function AmendmentDetail({
     setDeepAudit(null)
     setDeepAuditLoading(false)
     setDeepAuditError(null)
+    setShowReasoning(false)
   }, [amendmentKey])
 
   useEffect(() => {
@@ -213,14 +220,14 @@ export default function AmendmentDetail({
   }
 
   return (
-    <div className="rounded-lg border border-ink-300 bg-white dark:bg-surface dark:border-ink-700 flex flex-col h-full">
-      <div className="border-b border-ink-100 dark:border-ink-700 px-5 py-4 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">
+    <div className="rounded-lg border border-ink-300 bg-white dark:bg-surface dark:border-ink-700 flex flex-col h-full min-w-0">
+      <div className="sticky top-0 z-20 lg:static bg-white/95 dark:bg-surface/95 backdrop-blur-sm border-b border-ink-100 dark:border-ink-700 px-4 sm:px-5 py-3 sm:py-4 flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-3 rounded-t-lg">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400 break-words">
             {a.texte_examine?.titre}
             {a.texte_examine?.lecture ? ` · ${a.texte_examine.lecture}` : ''}
           </p>
-          <h3 className="font-display text-xl text-slate-900 dark:text-plume mt-0.5 flex items-center gap-2 flex-wrap">
+          <h3 className="font-display text-lg sm:text-xl text-slate-900 dark:text-plume mt-0.5 flex items-center gap-2 flex-wrap break-words">
             <span>
               {formatCleanArticleHeading(a.article)} — Amendement n° {a.numero}
               {a.rectification ? ` ${a.rectification}` : ''}
@@ -232,17 +239,50 @@ export default function AmendmentDetail({
             )}
           </h3>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-ink-500 hover:text-ink-900 dark:text-ink-400 dark:hover:text-plume text-sm shrink-0"
-          aria-label="Fermer le détail"
-        >
-          Fermer ✕
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+          {onBackToTable && (
+            <button
+              type="button"
+              onClick={onBackToTable}
+              className="lg:hidden inline-flex items-center justify-center min-h-[44px] px-3 rounded-md border border-slate-300 dark:border-slate-600 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors touch-manipulation"
+            >
+              ↑ Tableau
+            </button>
+          )}
+          {onNavigatePrevious && (
+            <button
+              type="button"
+              onClick={onNavigatePrevious}
+              disabled={!hasPrevious}
+              aria-label="Amendement précédent"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2.5 rounded-md border border-slate-300 dark:border-slate-600 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors touch-manipulation"
+            >
+              ← Préc.
+            </button>
+          )}
+          {onNavigateNext && (
+            <button
+              type="button"
+              onClick={onNavigateNext}
+              disabled={!hasNext}
+              aria-label="Amendement suivant"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2.5 rounded-md border border-slate-300 dark:border-slate-600 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors touch-manipulation"
+            >
+              Suiv. →
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-md border border-slate-200 dark:border-slate-700 text-ink-600 hover:text-ink-900 hover:bg-slate-100 dark:text-ink-300 dark:hover:text-plume dark:hover:bg-slate-800 text-sm shrink-0 transition-colors touch-manipulation"
+            aria-label="Fermer le détail"
+          >
+            Fermer ✕
+          </button>
+        </div>
       </div>
 
-      <div className="px-5 py-4 space-y-5 overflow-y-auto scroll-thin">
+      <div className="px-4 sm:px-5 py-4 space-y-5 overflow-y-auto scroll-thin">
         {/* ── Alerte Identique Officiel AN ── */}
         <IdentiqueAlert
           isIdentical={a.isIdentical ?? a.est_identique_officiel ?? false}
@@ -281,7 +321,7 @@ export default function AmendmentDetail({
 
         {/* ── Ordre d'appel en séance (Art. 98 Règlement AN) ── */}
         {a.priorite_appel && (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-slate-100 dark:bg-slate-800/60 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-md bg-slate-100 dark:bg-slate-800/60 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs">
             <span className="font-semibold text-slate-900 dark:text-plume">🏛️ Ordre d'appel (Art. 98) :</span>
             <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#D91227]/10 text-[#D91227] dark:bg-[#D91227]/20 dark:text-red-400">
               Priorité {a.priorite_appel}/5
@@ -372,7 +412,7 @@ export default function AmendmentDetail({
               data-testid="btn-deep-audit"
               onClick={handleRunDeepAudit}
               disabled={deepAuditLoading}
-              className="rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
+              className="min-h-[44px] touch-manipulation rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3.5 py-2 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
             >
               {deepAuditLoading ? '⏳ Audit en cours...' : "🔍 Lancer l'audit approfondi"}
             </button>
@@ -385,7 +425,7 @@ export default function AmendmentDetail({
           )}
 
           {deepAudit && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs" data-testid="deep-audit-cards">
+            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-3 text-xs" data-testid="deep-audit-cards">
               {/* Carte 1 — Recevabilité & Ordre d'appel (Art. 40 / 45 / 98) */}
               <div className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12131A] p-3 space-y-1.5">
                 <p className="font-bold text-slate-900 dark:text-plume">
@@ -490,27 +530,57 @@ export default function AmendmentDetail({
                 <span className="font-semibold text-slate-900 dark:text-plume">Rang {res.rang}</span>
                 <GroupeBadge statut={res.statut || a.statut} groupe={res.groupe} />
 
-                {/* ── 💡 Tooltip Chain of Thought ── */}
+                {/* ── 💡 Raisonnement IA (cliquable sur tactile + survol sur desktop) ── */}
                 {res.analyse_intention && (
                   <div className="group relative inline-flex">
-                    <span className="cursor-help text-base" title={res.analyse_intention}>💡</span>
-                    <div className="pointer-events-none absolute z-50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 bg-slate-900 text-white text-xs rounded-lg shadow-xl p-3 leading-relaxed">
-                      <p className="font-semibold text-amber-300 mb-1">🧠 Raisonnement de l'IA</p>
-                      <p className="mb-1">{res.analyse_intention}</p>
-                      {res.analyse_politique && (
-                        <p className="text-slate-300 border-t border-slate-700 pt-1 mt-1">{res.analyse_politique}</p>
-                      )}
-                      {res.niveau_confiance != null && (
-                        <p className="text-slate-400 mt-1">Confiance : {(res.niveau_confiance * 100).toFixed(0)}%</p>
-                      )}
-                      {res.cached && (
-                        <p className="text-green-400 mt-1 text-[10px]">📦 Résultat en cache</p>
-                      )}
-                      <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-4 border-transparent border-t-slate-900" />
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowReasoning((v) => !v)}
+                      aria-expanded={showReasoning}
+                      aria-label="Afficher le raisonnement de l'IA"
+                      title={res.analyse_intention}
+                      className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md border text-base transition-colors touch-manipulation ${
+                        showReasoning
+                          ? 'border-amber-400 bg-amber-50 dark:border-amber-600 dark:bg-amber-950/50'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12131A] hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      💡
+                    </button>
+                    {!showReasoning && (
+                      <div className="pointer-events-none hidden [@media(hover:hover)]:block absolute z-50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 max-w-[calc(100vw-2rem)] bg-slate-900 text-white text-xs rounded-lg shadow-xl p-3 leading-relaxed">
+                        <p className="font-semibold text-amber-300 mb-1">🧠 Raisonnement de l'IA</p>
+                        <p className="mb-1">{res.analyse_intention}</p>
+                        {res.analyse_politique && (
+                          <p className="text-slate-300 border-t border-slate-700 pt-1 mt-1">{res.analyse_politique}</p>
+                        )}
+                        {res.niveau_confiance != null && (
+                          <p className="text-slate-400 mt-1">Confiance : {(res.niveau_confiance * 100).toFixed(0)}%</p>
+                        )}
+                        {res.cached && (
+                          <p className="text-green-400 mt-1 text-[10px]">📦 Résultat en cache</p>
+                        )}
+                        <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-4 border-transparent border-t-slate-900" />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+              {showReasoning && res.analyse_intention && (
+                <div className="rounded-lg bg-slate-900 text-white text-xs p-3 leading-relaxed shadow-md">
+                  <p className="font-semibold text-amber-300 mb-1">🧠 Raisonnement de l'IA</p>
+                  <p className="mb-1">{res.analyse_intention}</p>
+                  {res.analyse_politique && (
+                    <p className="text-slate-300 border-t border-slate-700 pt-1 mt-1">{res.analyse_politique}</p>
+                  )}
+                  {res.niveau_confiance != null && (
+                    <p className="text-slate-400 mt-1">Confiance : {(res.niveau_confiance * 100).toFixed(0)}%</p>
+                  )}
+                  {res.cached && (
+                    <p className="text-green-400 mt-1 text-[10px]">📦 Résultat en cache</p>
+                  )}
+                </div>
+              )}
               <p className="text-ink-700 dark:text-ink-300">{res.justification}</p>
             </div>
           ) : (
@@ -532,7 +602,7 @@ export default function AmendmentDetail({
                   onArbitrage(a.id ?? a.uid, e.target.value, a.cible_numero || res?.cible_numero || null)
                 }
               }}
-              className="h-8 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
+              className="min-h-[44px] touch-manipulation rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
             >
               <option value="Isolé">Isolé</option>
               <option value="Discussion commune">Discussion commune</option>
@@ -540,7 +610,7 @@ export default function AmendmentDetail({
             </select>
 
             {concurrentsTries.length > 0 && ((res?.statut || a.statut) === 'Discussion commune' || (res?.statut || a.statut) === 'Identique') && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0">
                 <span className="text-slate-600 dark:text-slate-400">Cible :</span>
                 <ConcurrentSelector
                   key={`cible-${amendmentKey}`}
@@ -576,14 +646,14 @@ export default function AmendmentDetail({
             <h4 className="font-display text-sm uppercase tracking-wide text-slate-900 dark:text-plume">
               Dispositif
             </h4>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
               <button
                 type="button"
                 onClick={() => {
                   setCompareWithLaw((prev) => !prev)
                   setCompareId(null)
                 }}
-                className={`rounded border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`min-h-[44px] touch-manipulation rounded border px-3 py-2 text-xs font-medium transition-colors ${
                   compareWithLaw
                     ? 'border-[#D91227] bg-[#D91227]/10 text-[#D91227] dark:bg-[#D91227]/20 dark:text-red-300'
                     : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -592,7 +662,7 @@ export default function AmendmentDetail({
                 ⚖️ Comparer avec le texte de loi initial
               </button>
               {concurrentsTries.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0">
                   <label className="text-xs text-slate-600 dark:text-slate-400 font-medium">
                     Concurrent :
                   </label>
@@ -609,7 +679,7 @@ export default function AmendmentDetail({
                     emptyLabel="Texte seul"
                     getOptionValue={getCompareOptionValue}
                     formatOptionLabel={formatCompareOptionLabel}
-                    selectClassName="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
+                    selectClassName="min-h-[44px] touch-manipulation rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#12131A] px-2.5 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#D91227]"
                     ariaLabel="Filtrer les amendements concurrents"
                   />
                 </div>
@@ -631,7 +701,7 @@ export default function AmendmentDetail({
                     <ins className="no-underline font-semibold">+vert</ins> = modification proposée
                   </span>
                 </div>
-                <div className="max-h-60 overflow-y-auto p-3 rounded bg-white dark:bg-[#0B0C10] border border-slate-200 dark:border-slate-800 font-mono text-xs leading-relaxed">
+                <div className="max-h-60 overflow-y-auto overflow-x-auto break-words p-3 rounded bg-white dark:bg-[#0B0C10] border border-slate-200 dark:border-slate-800 font-mono text-xs leading-relaxed">
                   {diffLoi.map((chunk, i) => {
                     if (chunk.type === 'del') {
                       return (

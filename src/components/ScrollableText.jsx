@@ -51,7 +51,7 @@ export default function ScrollableText({ text, className = '' }) {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline underline-offset-2"
+          className="mt-2 inline-flex items-center min-h-[44px] px-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline underline-offset-2 touch-manipulation"
         >
           {expanded ? 'Réduire' : `Afficher tout (${lineCount} lignes environ)`}
         </button>

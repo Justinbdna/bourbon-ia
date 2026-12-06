@@ -11,7 +11,7 @@ export default function AuthorBadge({ data }) {
   const fullName = [p, n].filter(Boolean).join(' ') || 'Auteur inconnu';
 
   return (
-    <div className="flex items-center gap-2 px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200 dark:border-slate-700 w-max">
+    <div className="flex items-center gap-2 px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200 dark:border-slate-700 w-max max-w-full">
       <div className="flex items-center justify-center w-6 h-6 rounded-full bg-slate-300 dark:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-bold shrink-0">
         {initial}
       </div>

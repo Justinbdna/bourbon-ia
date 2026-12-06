@@ -7,15 +7,15 @@ export default function ConsentModal({ isOpen, onAccept, onRefuse }) {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
+      className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="consent-title"
     >
-      <div className="bg-white dark:bg-[#1A1B22] rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-800 max-w-lg w-full p-6 md:p-8">
+      <div className="bg-white dark:bg-[#1A1B22] rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-800 max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 md:p-8">
         <div className="flex items-center gap-3 mb-4">
-          <span className="text-3xl" aria-hidden="true">🔒</span>
-          <h2 id="consent-title" className="text-lg font-bold text-slate-900 dark:text-white">
+          <span className="text-3xl shrink-0" aria-hidden="true">🔒</span>
+          <h2 id="consent-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
             Protection des données — Sauvegarde locale
           </h2>
         </div>
@@ -37,18 +37,18 @@ export default function ConsentModal({ isOpen, onAccept, onRefuse }) {
           Si vous refusez, aucune donnée ne sera sauvegardée. Un rechargement de page ou un crash effacera votre travail en cours.
         </p>
 
-        <div className="flex flex-col sm:flex-row items-center justify-end gap-3">
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
           <button
             type="button"
             onClick={onRefuse}
-            className="w-full sm:w-auto rounded-lg border border-gray-300 dark:border-gray-600 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-lg border border-gray-300 dark:border-gray-600 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
           >
             Refuser
           </button>
           <button
             type="button"
             onClick={onAccept}
-            className="w-full sm:w-auto rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors shadow-[0_0_15px_rgba(16,185,129,0.3)]"
+            className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors shadow-[0_0_15px_rgba(16,185,129,0.3)]"
           >
             Accepter la sauvegarde chiffrée
           </button>

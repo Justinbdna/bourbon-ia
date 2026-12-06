@@ -32,8 +32,8 @@ export default function ClassifyButton({ disabled, loading, error, warnings = []
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
-          <label className="flex items-center cursor-pointer gap-2 mr-2" title="Étudie le dispositif ET l'exposé sommaire de chaque amendement.">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 w-full sm:w-auto">
+          <label className="flex items-center cursor-pointer gap-2.5 mr-0 sm:mr-2 min-h-[44px] touch-manipulation" title="Étudie le dispositif ET l'exposé sommaire de chaque amendement.">
             <div className="relative shrink-0">
               <input type="checkbox" className="sr-only" checked={isReasoningMode} onChange={(e) => onToggleReasoning(e.target.checked)} disabled={loading} />
               <div className={`block w-10 h-6 rounded-full transition-colors ${isReasoningMode ? 'bg-red-600' : 'bg-slate-300 dark:bg-slate-700'}`}></div>
@@ -45,7 +45,7 @@ export default function ClassifyButton({ disabled, loading, error, warnings = []
           </label>
 
           {loading ? (
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full sm:w-auto">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
               <div className="flex flex-col items-start sm:items-end">
                 {progressInfo?.total > 0 && (
                   <span className="text-xs sm:text-sm font-bold text-bourbon">
@@ -57,7 +57,7 @@ export default function ClassifyButton({ disabled, loading, error, warnings = []
               <button
                 type="button"
                 onClick={onStop}
-                className="w-full sm:w-auto rounded-md bg-red-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-red-700 transition-all shadow-[0_0_15px_rgba(220,38,38,0.5)] flex items-center justify-center gap-2"
+                className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-red-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-red-700 transition-all shadow-[0_0_15px_rgba(220,38,38,0.5)] flex items-center justify-center gap-2"
               >
                 Annuler
               </button>
@@ -67,7 +67,7 @@ export default function ClassifyButton({ disabled, loading, error, warnings = []
               type="button"
               disabled={disabled}
               onClick={onClick}
-              className="w-full sm:w-auto rounded-md bg-bourbon px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-bourbon/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-[0_0_15px_rgba(217,18,39,0.5)] hover:shadow-[0_0_20px_rgba(217,18,39,0.7)] flex items-center justify-center gap-2 text-center"
+              className="w-full sm:w-auto min-h-[44px] touch-manipulation rounded-md bg-bourbon px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-bourbon/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-[0_0_15px_rgba(217,18,39,0.5)] hover:shadow-[0_0_20px_rgba(217,18,39,0.7)] flex items-center justify-center gap-2 text-center"
             >
               Lancer le classement IA
             </button>
