@@ -32,6 +32,17 @@ from pathlib import Path
 from typing import Any, Optional
 
 try:
+    from api.legal_helpers import (
+        PRIORITE_ART98_LABELS,
+        compute_art98_priority as _compute_art98_priority_unified,
+    )
+except ModuleNotFoundError:
+    from legal_helpers import (  # type: ignore
+        PRIORITE_ART98_LABELS,
+        compute_art98_priority as _compute_art98_priority_unified,
+    )
+
+try:
     from api.legal_chapeau_parser import (
         auditer_recevabilite_art40,
         detecter_dispositions_non_normatives,
@@ -62,13 +73,7 @@ except ModuleNotFoundError:
     )
 
 
-PRIORITE_ART98_LABELS: dict[int, str] = {
-    1: "1: Suppression d'article",
-    2: "2: Rédaction globale",
-    3: "3: Suppression d'alinéa",
-    4: "4: Substitution/Modification",
-    5: "5: Insertion/Addition",
-}
+# `PRIORITE_ART98_LABELS` est importé depuis `legal_helpers`.
 
 
 DEFAULT_RULES_CATALOG: list[dict[str, Any]] = [
@@ -185,39 +190,12 @@ def compute_art98_priority(dispositif: str) -> tuple[int, str]:
       5: Insertion/Addition
     """
     clean = (dispositif or "").strip()
-    low = clean.lower()
     chapeau = parse_chapeau(clean)
-
-    if (
-        "supprimer cet article" in low
-        or "supprimer l'article" in low
-        or "supprimer l\u2019article" in low
-        or (chapeau.verbe_action == "SUPPRIMER" and chapeau.cible_type == "Article entier")
-    ):
-        return 1, PRIORITE_ART98_LABELS[1]
-
-    if (
-        "rédiger ainsi cet article" in low
-        or "rediger ainsi cet article" in low
-        or "rédiger ainsi l'article" in low
-        or (chapeau.verbe_action == "REDIGER_AINSI" and chapeau.cible_type == "Article entier")
-    ):
-        return 2, PRIORITE_ART98_LABELS[2]
-
-    if (
-        re.search(r"\bsupprimer\s+l['\u2019\s]*alin[eé]a\b", low)
-        or re.search(r"\bsupprimer\s+les\s+alin[eé]as\b", low)
-        or (chapeau.verbe_action == "SUPPRIMER" and chapeau.cible_type in ("Alinéa", "ALINEA"))
-    ):
-        return 3, PRIORITE_ART98_LABELS[3]
-
-    if (
-        chapeau.verbe_action in ("SUBSTITUER", "REMPLACER", "REDIGER_AINSI", "SUPPRIMER")
-        or any(w in low for w in ("substituer", "remplacer", "rédiger ainsi l'alinéa", "supprimer le mot", "supprimer les mots"))
-    ):
-        return 4, PRIORITE_ART98_LABELS[4]
-
-    return 5, PRIORITE_ART98_LABELS[5]
+    return _compute_art98_priority_unified(
+        clean,
+        verbe_action=chapeau.verbe_action,
+        cible_type=chapeau.cible_type,
+    )
 
 
 _EVAL_EXCLUDED_RULE_IDS = frozenset({

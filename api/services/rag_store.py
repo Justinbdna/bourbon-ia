@@ -23,7 +23,6 @@ import os
 import re
 import sqlite3
 import tempfile
-import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,8 +31,22 @@ from typing import Any, Optional
 import httpx
 
 try:
+    from api.config import (
+        DEFAULT_EMBEDDING_ENDPOINT,
+        DEFAULT_EMBEDDING_MODEL,
+        get_embedding_endpoint,
+        get_embedding_model,
+    )
+    from api.legal_helpers import strip_accents_unicode
     from api.llm_semantic_engine import validate_endpoint_url
 except ModuleNotFoundError:
+    from config import (  # type: ignore
+        DEFAULT_EMBEDDING_ENDPOINT,
+        DEFAULT_EMBEDDING_MODEL,
+        get_embedding_endpoint,
+        get_embedding_model,
+    )
+    from legal_helpers import strip_accents_unicode  # type: ignore
     from llm_semantic_engine import validate_endpoint_url
 
 logger = logging.getLogger("bourbon.rag_store")
@@ -124,9 +137,6 @@ def enable_sqlite_wal(
         pass
 
 
-DEFAULT_EMBEDDING_ENDPOINT = "http://localhost:1234/v1"
-DEFAULT_EMBEDDING_MODEL = "text-embedding-nomic-embed-text-v1.5"
-
 _FRENCH_STOPWORDS = frozenset({
     "le", "la", "les", "de", "du", "des", "un", "une", "et", "ou", "en", "au", "aux",
     "ce", "cet", "cette", "ces", "dans", "sur", "pour", "par", "avec", "sans", "sous",
@@ -142,8 +152,7 @@ _FRENCH_STOPWORDS = frozenset({
 
 
 def _strip_accents(text: str) -> str:
-    norm = unicodedata.normalize("NFD", text)
-    return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn")
+    return strip_accents_unicode(text, form="NFD")
 
 
 def _tokenize_lexical(text: str) -> list[str]:
@@ -264,7 +273,7 @@ class PersistentRAGStore:
             resolved_path = resolve_sqlite_db_path()
         self.db_path = resolved_path
 
-        explicit_endpoint = embedding_endpoint or os.getenv("BOURBON_EMBEDDING_ENDPOINT")
+        explicit_endpoint = embedding_endpoint or get_embedding_endpoint()
         if explicit_endpoint:
             self.embedding_endpoint = validate_endpoint_url(explicit_endpoint)
         else:
@@ -273,7 +282,7 @@ class PersistentRAGStore:
             except ValueError:
                 # Sur Vercel Serverless sans endpoint distant configuré, le RAG fonctionne en mode lexical pur.
                 self.embedding_endpoint = None
-        self.embedding_model = embedding_model or os.getenv("BOURBON_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+        self.embedding_model = embedding_model or get_embedding_model()
         self.api_key = api_key
         self._init_db()
 

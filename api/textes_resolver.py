@@ -113,8 +113,14 @@ def extract_texte_ref(amendements: list[Any]) -> str:
     return ""
 
 
+try:
+    from api.config import textes_distants_actifs as _config_textes_distants
+except ModuleNotFoundError:
+    from config import textes_distants_actifs as _config_textes_distants
+
+
 def _textes_distants_actives() -> bool:
-    return os.getenv("BOURBON_TEXTES_DISTANTS", "1").strip().lower() not in ("0", "false", "non", "off")
+    return _config_textes_distants(default="1")
 
 
 def articles_depuis_document(document: dict[str, Any]) -> dict[str, str]:

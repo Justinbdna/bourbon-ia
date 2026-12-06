@@ -42,10 +42,22 @@ except ModuleNotFoundError:
         validate_endpoint_url,
     )
 
-logger = logging.getLogger("bourbon.surtransposition")
+try:
+    from api.config import (
+        OLLAMA_DEFAULT_MODEL as DEFAULT_MODEL,
+        OLLAMA_DEFAULT_URL,
+        get_ollama_model,
+        get_ollama_url,
+    )
+except ModuleNotFoundError:
+    from config import (  # type: ignore
+        OLLAMA_DEFAULT_MODEL as DEFAULT_MODEL,
+        OLLAMA_DEFAULT_URL,
+        get_ollama_model,
+        get_ollama_url,
+    )
 
-OLLAMA_DEFAULT_URL = "http://localhost:11434/api/generate"
-DEFAULT_MODEL = "mistral"
+logger = logging.getLogger("bourbon.surtransposition")
 
 
 class SurtranspositionStatus(str, Enum):
@@ -109,9 +121,9 @@ class SurtranspositionChecker:
     ):
         self.vector_indexer = vector_indexer or LegalVectorIndexer()
         self.rag_store = rag_store or (get_default_rag_store() if vector_indexer is None else None)
-        raw_url = ollama_url or os.getenv("OLLAMA_URL", OLLAMA_DEFAULT_URL)
+        raw_url = ollama_url or get_ollama_url()
         self.ollama_url = validate_endpoint_url(raw_url)
-        self.model_name = model_name or os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
+        self.model_name = model_name or get_ollama_model()
 
     def analyze_amendment(
         self,

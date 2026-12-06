@@ -27,8 +27,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 try:
+    from api.config import textes_distants_actifs as _config_textes_distants
     from api.tricoteuses_client import MAX_PER_PAGE, TricoteusesError, _request
 except ModuleNotFoundError:
+    from config import textes_distants_actifs as _config_textes_distants
     from tricoteuses_client import MAX_PER_PAGE, TricoteusesError, _request
 
 LEGISLATURE = 17
@@ -57,7 +59,7 @@ class ImportIndisponible(Exception):
 
 
 def import_distant_active() -> bool:
-    return os.getenv("BOURBON_TEXTES_DISTANTS", "1").strip().lower() not in ("0", "false", "non", "off")
+    return _config_textes_distants(default="1")
 
 
 def _verifier_disponible() -> None:
