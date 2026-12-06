@@ -22,19 +22,29 @@ Implémente :
 from __future__ import annotations
 
 import difflib
-import hashlib
-import html
 import re
 import time
-import unicodedata
 from collections import Counter, defaultdict, deque
 from functools import lru_cache
 from typing import Any, Optional
 
 try:
+    from api.legal_helpers import (
+        fingerprint_text as _fingerprint_text,
+        nettoyer_dispositif,
+        strip_html as _strip_html,
+        to_ascii_nfkd,
+    )
+except ModuleNotFoundError:
+    from legal_helpers import (  # type: ignore
+        fingerprint_text as _fingerprint_text,
+        nettoyer_dispositif,
+        strip_html as _strip_html,
+        to_ascii_nfkd,
+    )
+
+try:
     from api.legal_chapeau_parser import (
-        _fingerprint_text,
-        _strip_html,
         auditer_recevabilite_art40,
         calculer_priorite_derouleur,
         detecter_dispositions_non_normatives,
@@ -42,8 +52,6 @@ try:
     )
 except ModuleNotFoundError:
     from legal_chapeau_parser import (  # type: ignore
-        _fingerprint_text,
-        _strip_html,
         auditer_recevabilite_art40,
         calculer_priorite_derouleur,
         detecter_dispositions_non_normatives,
@@ -112,20 +120,7 @@ _SUPPR_ART_EXACT_RE = re.compile(
 )
 
 
-def nettoyer_dispositif(raw_text: Any) -> str:
-    """Nettoie les balises HTML, entités XML et espaces insécables d'un dispositif."""
-    if not raw_text:
-        return ""
-    s = str(raw_text)
-    if "<" in s or "&" in s:
-        s = _strip_html(s)
-        if "&" in s:
-            s = html.unescape(s)
-        s = s.replace("&#160;", " ")
-    s = s.replace("\xa0", " ").replace("\u202f", " ")
-    if "\t" in s or "  " in s:
-        s = _SPACES_HORIZONTAL_RE.sub(" ", s)
-    return s.strip()
+# `nettoyer_dispositif` est importé depuis `legal_helpers`.
 
 
 def normaliser_fond_textuel(dispositif_propre: str) -> str:
@@ -136,8 +131,7 @@ def normaliser_fond_textuel(dispositif_propre: str) -> str:
     if not dispositif_propre:
         return ""
     sans_intro = _CHAPEAU_INTRO_RE.sub("", dispositif_propre.strip())
-    nfkd = unicodedata.normalize("NFKD", sans_intro or dispositif_propre)
-    ascii_str = nfkd.encode("ascii", "ignore").decode("ascii").lower()
+    ascii_str = to_ascii_nfkd(sans_intro or dispositif_propre).lower()
     clean = _NON_ALNUM_ASCII_RE.sub(" ", ascii_str)
     return _WHITESPACE_RE.sub(" ", clean).strip()
 
@@ -225,7 +219,7 @@ def extraire_plage_alineas(dispositif_propre: str, alinea_num_chapeau: Optional[
 @lru_cache(maxsize=4096)
 def _slug_article(article_code: str) -> str:
     """Convertit un code d'article ('PREMIER', '3 BIS', '12') en identifiant slug ('art1', 'art3bis', 'art12')."""
-    s = unicodedata.normalize("NFKD", str(article_code or "global")).encode("ascii", "ignore").decode("ascii").lower()
+    s = to_ascii_nfkd(str(article_code or "global")).lower()
     s = _ART_PREFIX_RE.sub("", s).strip()
     if s in ("premier", "1er", "1"):
         return "art1"

@@ -27,16 +27,20 @@ liste vide et le front affiche simplement un panneau vide.
 from __future__ import annotations
 
 import logging
-import os
 import time
 from typing import Any, Optional
+
+try:
+    from api.config import rag_distant_actif
+except ModuleNotFoundError:
+    from config import rag_distant_actif
 
 logger = logging.getLogger("bourbon.participants")
 
 
 def _textes_distants_actives() -> bool:
     """Vérifie si les appels réseau distants sont explicitement autorisés (BOURBON_TEXTES_DISTANTS == '1')."""
-    return os.getenv("BOURBON_TEXTES_DISTANTS", "0").strip() == "1"
+    return rag_distant_actif()
 
 # Cache mémoire : {dossier_uid: (timestamp, participants)}
 _CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}

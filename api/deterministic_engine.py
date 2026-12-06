@@ -21,12 +21,26 @@ Pipeline :
 from __future__ import annotations
 
 import collections
-import hashlib
-import html
 import re
-import unicodedata
 from collections import defaultdict
 from typing import Any, Optional, Union
+
+try:
+    from api.legal_helpers import (
+        calculate_priorite_appel,
+        normalize_nfc,
+        sha256_short as fingerprint,
+        strip_html_for_display,
+        to_ascii_nfkd,
+    )
+except ModuleNotFoundError:
+    from legal_helpers import (  # type: ignore
+        calculate_priorite_appel,
+        normalize_nfc,
+        sha256_short as fingerprint,
+        strip_html_for_display,
+        to_ascii_nfkd,
+    )
 
 try:
     from api.schemas import EnrichedAmendment, PointImpact, StatutMecanique
@@ -89,16 +103,14 @@ def normalize_text(raw_html: str) -> str:
 
     text = _HTML_TAG_RE.sub(" ", raw_html)
     text = _HTML_ENTITY_RE.sub(" ", text)
-    text = unicodedata.normalize("NFC", text)
+    text = normalize_nfc(text)
     text = text.lower()
     text = _PUNCTUATION_RE.sub(" ", text)
     text = _WHITESPACE_RE.sub(" ", text)
     return text.strip()
 
 
-def fingerprint(text: str) -> str:
-    """Génère un hash SHA-256 court (16 premiers caractères) d'un texte normalisé."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+# `fingerprint` est importé depuis `legal_helpers.sha256_short`.
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -147,45 +159,7 @@ def classify_point_impact(dispositif_clean: str) -> tuple[int, PointImpact]:
     return (5, PointImpact.POINT_RESTREINT)
 
 
-def calculate_priorite_appel(dispositif_clean: str, point_impact: Optional[PointImpact]) -> tuple[int, str]:
-    """
-    Calcule le score d'éloignement et la priorité d'appel en séance (Règlement de l'AN, Art. 98) :
-      1. Suppression totale de l'article (score 1)
-      2. Rédaction globale de l'article (score 2)
-      3. Suppression d'alinéas (score 3)
-      4. Substitution ou réécriture partielle (score 4)
-      5. Amendements d'insertion ou d'adjonction (score 5)
-    """
-    text = (dispositif_clean or "").lower().strip()
-
-    if (
-        point_impact == PointImpact.SUPPRESSION_ARTICLE
-        or "supprimer cet article" in text
-        or re.search(r"supprimer\s+(?:cet\s+|l['’]?\s*)article", text)
-    ):
-        return (1, "Suppression totale de l'article")
-
-    if (
-        point_impact == PointImpact.REDACTION_GLOBALE_ARTICLE
-        or re.search(r"r[eé]diger\s+ainsi\s+(?:cet\s+|l['’]?\s*)article", text)
-    ):
-        return (2, "Rédaction globale de l'article")
-
-    if (
-        point_impact == PointImpact.SUPPRESSION_ALINEA
-        or re.search(r"supprimer\s+(?:l['’]|les\s+|cet\s+|l\s+)?alin[eé]as?", text)
-    ):
-        return (3, "Suppression d'alinéa")
-
-    if (
-        point_impact == PointImpact.REDACTION_ALINEA
-        or "substituer" in text
-        or "remplacer" in text
-        or re.search(r"r[eé]diger\s+ainsi\s+(?:l['’]|les\s+|cet\s+|l\s+)?alin[eé]as?", text)
-    ):
-        return (4, "Substitution ou réécriture partielle")
-
-    return (5, "Insertion ou adjonction")
+# `calculate_priorite_appel` est importé depuis `legal_helpers`.
 
 
 _ALINEA_REGEX = re.compile(r"\balin[eé]as?\s*(\d+)", re.IGNORECASE)
@@ -243,13 +217,7 @@ def is_boilerplate_or_empty(text: str) -> bool:
         return True
 
     clean_no_html = _HTML_TAG_RE.sub(" ", str(text))
-    deaccented = (
-        unicodedata.normalize("NFKD", clean_no_html)
-        .encode("ASCII", "ignore")
-        .decode("utf-8")
-        .lower()
-        .strip()
-    )
+    deaccented = to_ascii_nfkd(clean_no_html).lower().strip()
     deaccented = _PUNCTUATION_RE.sub(" ", deaccented)
     deaccented = _WHITESPACE_RE.sub(" ", deaccented).strip()
 
@@ -282,7 +250,7 @@ def _cle_auteur(amend: EnrichedAmendment) -> str:
         auteur = f"ref:{amend.auteur_ref}"
     else:
         brut = amend.auteurs_raw[0] if amend.auteurs_raw else f"{amend.auteur_prenom} {amend.auteur_nom}"
-        sans_accents = unicodedata.normalize("NFKD", brut).encode("ASCII", "ignore").decode("utf-8")
+        sans_accents = to_ascii_nfkd(brut)
         nom = normalize_text(sans_accents)
         if not nom:
             return ""
@@ -340,29 +308,7 @@ def qualify_irrecevabilite(amend: EnrichedAmendment) -> str:
 # Utilitaires de nettoyage HTML et de détection légistique
 # ──────────────────────────────────────────────────────────────────────────
 
-def strip_html_for_display(text: Any) -> str:
-    """
-    Nettoie rigoureusement le HTML et décode toutes les entités pour l'affichage parlementaire.
-    Supprime les balises <p>, <br>, etc., et décode &nbsp;, &#160;, &#x2011;, &laquo;, &raquo;, etc.
-    """
-    if not text:
-        return ""
-    s = str(text)
-    # Remplacer les balises de saut de ligne et fermetures de paragraphe par un espace propre
-    s = re.sub(r"<br\s*/?>", " ", s, flags=re.IGNORECASE)
-    s = re.sub(r"</(?:p|div)>", " ", s, flags=re.IGNORECASE)
-    # Supprimer toutes les balises HTML restantes
-    s = re.sub(r"<[^>]+>", " ", s)
-    # Décoder les entités HTML standard
-    s = html.unescape(s)
-    # Remplacements ciblés des entités résiduelles
-    s = s.replace("\xa0", " ").replace("&#160;", " ").replace("&nbsp;", " ")
-    s = s.replace("&#x2011;", "‑")
-    s = s.replace("&laquo;", "«").replace("&raquo;", "»")
-    s = s.replace("&quot;", '"').replace("&apos;", "'")
-    s = re.sub(r"[ \t]+", " ", s)
-    s = re.sub(r"\n\s*\n+", "\n\n", s)
-    return s.strip()
+# `strip_html_for_display` est importé depuis `legal_helpers`.
 
 
 def detect_gage_financier(dispositif: Any, raw_dict: Optional[dict] = None) -> bool:
@@ -379,7 +325,7 @@ def detect_gage_financier(dispositif: Any, raw_dict: Optional[dict] = None) -> b
     if not dispositif:
         return False
 
-    s_norm = unicodedata.normalize("NFKD", str(dispositif)).encode("ASCII", "ignore").decode("utf-8").lower()
+    s_norm = to_ascii_nfkd(str(dispositif)).lower()
     gage_patterns = [
         "perte de recettes",
         "compensee a due concurrence",
@@ -425,7 +371,7 @@ def get_article_sort_key(target: Union[EnrichedAmendment, str, dict]) -> tuple[i
     if not s:
         return (9999, 0, 0)
 
-    s_norm = unicodedata.normalize("NFKD", s).encode("ASCII", "ignore").decode("utf-8").upper()
+    s_norm = to_ascii_nfkd(s).upper()
 
     # 1. Préambule / Titre
     if any(k in s_norm for k in ("PREAMBULE", "TITRE", "LIMINAIRE")):

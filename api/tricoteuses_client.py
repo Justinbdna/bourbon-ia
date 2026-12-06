@@ -42,6 +42,11 @@ from typing import Any, Optional
 
 import httpx
 
+try:
+    from api.config import get_tricoteuses_timeout, get_tricoteuses_url
+except ModuleNotFoundError:
+    from config import get_tricoteuses_timeout, get_tricoteuses_url
+
 logger = logging.getLogger("bourbon.tricoteuses")
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -50,11 +55,11 @@ logger = logging.getLogger("bourbon.tricoteuses")
 # Instance publique de production. Surchargeable via .env pour pointer vers
 # l'instance de recette (`parlement-staging.tricoteuses.fr`) ou une instance
 # auto-hébergée — indispensable pour le mode souverain de Bourbon.IA.
-BASE_URL: str = os.environ.get("TRICOTEUSES_API_URL", "https://parlement.tricoteuses.fr").rstrip("/")
+BASE_URL: str = get_tricoteuses_url()
 
 # L'API amont met ses réponses en cache 10 min ; un timeout généreux évite
 # les faux négatifs sur les gros volumes (184 000+ amendements indexés).
-DEFAULT_TIMEOUT: float = float(os.environ.get("TRICOTEUSES_TIMEOUT", "30"))
+DEFAULT_TIMEOUT: float = get_tricoteuses_timeout()
 
 # Garde-fou : l'API accepte de grandes valeurs, mais on borne pour éviter
 # de saturer la mémoire d'une fonction serverless.

@@ -18,12 +18,22 @@ Trois briques fondamentales :
 
 from __future__ import annotations
 
-import hashlib
-import html
 import re
-import unicodedata
 from enum import Enum
 from typing import Any, Optional, Union
+
+try:
+    from api.legal_helpers import (
+        fingerprint_text as _fingerprint_text,
+        strip_html as _strip_html,
+        to_ascii_nfkd as _deaccent,
+    )
+except ModuleNotFoundError:
+    from legal_helpers import (  # type: ignore
+        fingerprint_text as _fingerprint_text,
+        strip_html as _strip_html,
+        to_ascii_nfkd as _deaccent,
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -156,62 +166,9 @@ _RANG_VERS_ORDINAL_MASCULIN: dict[int, str] = {
 
 
 # ──────────────────────────────────────────────────────────────────────────
-# Utilitaires de nettoyage et normalisation
+# Utilitaires de nettoyage et normalisation (ré-exportés depuis legal_helpers)
 # ──────────────────────────────────────────────────────────────────────────
-
-_HTML_BREAK_RE = re.compile(r"<(?:br|/p|/div)[^>]*>", re.IGNORECASE)
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-_H_SPACE_RE = re.compile(r"[ \t]+")
-_MULTI_NL_RE = re.compile(r"\n\s*\n+")
-_FP_PUNCT_RE = re.compile(r"[^\w\s]")
-_WS_COLLAPSE_RE = re.compile(r"\s+")
-
-
-def _strip_html(raw: Any) -> str:
-    """Nettoie les balises HTML et décode les entités en préservant les sauts de ligne structurels."""
-    if not raw:
-        return ""
-    s = str(raw)
-    if (
-        "<" not in s
-        and "&" not in s
-        and "\xa0" not in s
-        and "\u2011" not in s
-        and "\t" not in s
-        and "\n" not in s
-        and "  " not in s
-    ):
-        return s.strip()
-    if "&" in s:
-        s = html.unescape(s)
-    if "<" in s:
-        s = _HTML_BREAK_RE.sub("\n", s)
-        s = _HTML_TAG_RE.sub(" ", s)
-    if "&" in s:
-        s = html.unescape(s)
-    s = s.replace("\xa0", " ").replace("&#160;", " ").replace("&nbsp;", " ")
-    s = s.replace("&#x2011;", "-").replace("\u2011", "-")
-    s = s.replace("&laquo;", "«").replace("&raquo;", "»")
-    s = s.replace("&rsquo;", "’").replace("&lsquo;", "‘")
-    s = _H_SPACE_RE.sub(" ", s)
-    s = _MULTI_NL_RE.sub("\n", s)
-    return s.strip()
-
-
-def _deaccent(text: str) -> str:
-    """Retire les accents d'une chaîne tout en conservant la casse ou en normalisant."""
-    return unicodedata.normalize("NFKD", text or "").encode("ASCII", "ignore").decode("utf-8")
-
-
-def _fingerprint_text(text: str) -> str:
-    """Empreinte canonique d'un dispositif pour le regroupement des amendements identiques au dérouleur."""
-    clean = _strip_html(text)
-    norm = _deaccent(clean).lower()
-    norm = _FP_PUNCT_RE.sub(" ", norm)
-    norm = _WS_COLLAPSE_RE.sub(" ", norm).strip()
-    if not norm:
-        return ""
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+# `_strip_html`, `_deaccent` et `_fingerprint_text` sont importés en tête de module.
 
 
 # ──────────────────────────────────────────────────────────────────────────
