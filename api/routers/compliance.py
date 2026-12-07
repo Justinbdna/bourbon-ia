@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 try:
     from api.config import (
@@ -228,6 +229,58 @@ async def v2_rag_query(payload: RAGQueryRequest):
         )
     except Exception as exc:
         logging.error(f"❌ Erreur /api/v2/rag/query : {exc}")
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+class CitationVerificationItem(BaseModel):
+    citation_text: str = Field(..., max_length=50_000)
+    doc_id: Optional[str] = Field(None, max_length=200)
+    article_ref: Optional[str] = Field(None, max_length=200)
+
+
+class RAGVerifyCitationsRequest(BaseModel):
+    citations: Optional[list[Union[str, CitationVerificationItem]]] = Field(None, max_length=200)
+    citation_text: Optional[str] = Field(None, max_length=50_000)
+    doc_id: Optional[str] = Field(None, max_length=200)
+    article_ref: Optional[str] = Field(None, max_length=200)
+    chunks: Optional[list[dict[str, Any]]] = Field(None, max_length=1000)
+
+
+@router.post("/api/v2/rag/verify-citations")
+async def v2_rag_verify_citations(payload: RAGVerifyCitationsRequest):
+    """Vérifie de manière déterministe (< 5 ms) les citations contre les chunks sources."""
+    try:
+        try:
+            from api.services.citation_verifier import verify_citation, verify_citations
+            from api.services.rag_store import get_default_rag_store
+        except ModuleNotFoundError:
+            from services.citation_verifier import verify_citation, verify_citations
+            from services.rag_store import get_default_rag_store
+
+        if payload.chunks is not None:
+            target_chunks = payload.chunks
+        else:
+            store = get_default_rag_store()
+            target_chunks = await asyncio.to_thread(store.list_all_chunks, payload.doc_id)
+
+        if payload.citations is not None:
+            items = [
+                item.model_dump() if isinstance(item, CitationVerificationItem) else item
+                for item in payload.citations
+            ]
+            return verify_citations(items, target_chunks)
+
+        if payload.citation_text is not None:
+            return verify_citation(
+                payload.citation_text,
+                target_chunks,
+                doc_id=payload.doc_id,
+                article_ref=payload.article_ref,
+            )
+
+        return verify_citations([], target_chunks)
+    except Exception as exc:
+        logging.error(f"❌ Erreur /api/v2/rag/verify-citations : {exc}")
         raise HTTPException(status_code=500, detail=str(exc))
 
 
