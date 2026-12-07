@@ -46,6 +46,8 @@ try:
     from api.config import (
         OLLAMA_DEFAULT_MODEL as DEFAULT_MODEL,
         OLLAMA_DEFAULT_URL,
+        get_gpu_endpoint,
+        get_llm_api_key,
         get_ollama_model,
         get_ollama_url,
     )
@@ -53,6 +55,8 @@ except ModuleNotFoundError:
     from config import (  # type: ignore
         OLLAMA_DEFAULT_MODEL as DEFAULT_MODEL,
         OLLAMA_DEFAULT_URL,
+        get_gpu_endpoint,
+        get_llm_api_key,
         get_ollama_model,
         get_ollama_url,
     )
@@ -273,14 +277,16 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
         prompt = self._format_prompt(amendment_text, matched_sources, target_article)
         active_model = model_name or self.model_name
 
-        if llm_endpoint:
-            chat_url = normalize_chat_completions_url(llm_endpoint)
-            local_mode = is_local_endpoint(llm_endpoint)
+        effective_endpoint = (llm_endpoint or "").strip() or get_gpu_endpoint()
+        if effective_endpoint:
+            effective_key = api_key or get_llm_api_key() or None
+            chat_url = normalize_chat_completions_url(effective_endpoint)
+            local_mode = is_local_endpoint(effective_endpoint)
             effective_timeout = max(timeout, 120) if local_mode else timeout
             effective_max_tokens = 2048 if local_mode else 512
             headers = {"Content-Type": "application/json"}
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
+            if effective_key:
+                headers["Authorization"] = f"Bearer {effective_key}"
             chat_payload = {
                 "model": active_model,
                 "messages": [{"role": "user", "content": prompt}],

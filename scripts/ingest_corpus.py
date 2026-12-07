@@ -207,8 +207,9 @@ def ingest_docs_path(
         if ext not in allowed_exts:
             continue
         chunks = parse_document(fpath, source_type="document_reference")
-        if chunks:
-            inserted += rag_store.ingest_documents(chunks, try_remote_embedding=try_remote_embedding)
+        readable_chunks = [c for c in chunks if not c.get("needs_ocr")]
+        if readable_chunks:
+            inserted += rag_store.ingest_documents(readable_chunks, try_remote_embedding=try_remote_embedding)
 
     return inserted
 

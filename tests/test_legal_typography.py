@@ -302,3 +302,30 @@ def test_export_prejaune_stateless_sans_fuite_inter_session():
     )
     assert resp_post.status_code == 200
     assert "STATELESS_EXPORT_OK_777" in resp_post.text
+
+
+def test_export_rtf_extraire_numero_open_data_an():
+    from api.export_rtf import _extraire_numero
+
+    am_open_data = {
+        "uid": "AMANR5L17PO59048B0123P0D1N000042",
+        "identification": {"numeroLong": "CL42", "numero": "42"},
+        "pointeurFragmentTexte": {"division": {"articleDesignationCourte": "Article 2"}},
+        "corps": {"contenuAuteur": {"dispositif": "Supprimer cet article.", "exposeSommaire": "Exposé AN."}},
+    }
+    assert _extraire_numero(am_open_data, 1) == "CL42"
+
+    am_nested = {
+        "amendement": {
+            "uid": "AMANR5L17PO59048B0123P0D1N000099",
+            "identification": {"numero": "99"},
+        }
+    }
+    assert _extraire_numero(am_nested, 1) == "99"
+
+    am_uid_only = {"uid": "AMANR5L17-FALLBACK"}
+    assert _extraire_numero(am_uid_only, 3) == "AMANR5L17-FALLBACK"
+
+    rtf = generer_prejaune_rtf([am_open_data], titre_texte="Test Open Data AN")
+    assert "Amendement n\\u176?\\~CL42 " in rtf
+    assert "AMANR5L17PO59048B0123P0D1N000042" not in rtf

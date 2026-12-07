@@ -14,6 +14,8 @@ services:
       - OLLAMA_MODEL=mistral
       - BOURBON_EMBEDDING_ENDPOINT=http://ollama:11434/v1
       - BOURBON_EMBEDDING_MODEL=bge-m3
+      - BOURBON_LLM_ALLOWLIST=ollama
+      - BOURBON_GPU_ENDPOINT=http://ollama:11434/v1
     volumes:
       - bourbon_data:/app/data
     restart: unless-stopped

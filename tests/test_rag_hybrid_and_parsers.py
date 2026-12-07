@@ -702,3 +702,51 @@ def test_rag_verify_citations_fastapi_endpoint(tmp_path: Path, monkeypatch):
     assert res_bad.status_code == 200
     assert res_bad.json()["status"] == STATUS_HALLUCINATED
     assert res_bad.json()["verified"] is False
+
+
+def test_pdf_pure_python_rejects_cid_gibberish_and_skips_rag_pollution(tmp_path: Path, monkeypatch):
+    import sys as _sys
+    from api.services.document_parsers import _extract_pdf_pages_pure_python, _is_readable_pdf_text
+
+    # Simule une extraction pure Python sans pypdf sur un flux contenant des glyphes CID corrompus
+    cid_payload = b"BT /F1 12 Tf (\x08\x07\x06\x02\x03\x07\x00\x05\x04\x01\x12\x15\x01\x17\x17\x13\x17\x0f\x0e\x00\x0f\r\x12\x14\x18\x13) Tj ET"
+    pdf_cid = tmp_path / "cid_corrompu.pdf"
+    _create_simple_pdf(pdf_cid, [cid_payload], compress=True)
+
+    extracted_pages = _extract_pdf_pages_pure_python(pdf_cid.read_bytes())
+    assert extracted_pages == [""]
+    assert _is_readable_pdf_text("\x08\x07\x06\x02\x03\x07\x00\x05\x04\x01\x12\x15\x01\x17") is False
+    assert _is_readable_pdf_text("210-/.:8788NDLKBGKLKBEJMGAC@JAIFAHD?MGKN765E>D=D?HMLDB<KHM>ACAE?E?;MC@<>MHKJN") is False
+
+    # Force le chemin sans pypdf pour vérifier parse_pdf_file -> needs_ocr=True sans fuite CID
+    monkeypatch.setitem(_sys.modules, "pypdf", None)
+    monkeypatch.setitem(_sys.modules, "PyPDF2", None)
+    chunks = parse_pdf_file(pdf_cid)
+    assert len(chunks) == 1
+    assert chunks[0]["needs_ocr"] is True
+    assert "[OCR requis" in chunks[0]["chunk_text"]
+
+    # Vérifie que le RAG store n'ingère pas les chunks needs_ocr=True (zéro pollution FTS5/rag_chunks)
+    store = PersistentRAGStore(db_path=tmp_path / "no_ocr_pollution.db")
+    inserted = store.ingest_documents(chunks)
+    assert inserted == 0
+    assert store.count_chunks() == 0
+
+
+def test_parse_real_bourbon_ia_pdf_non_regression():
+    pdf_path = Path(__file__).resolve().parent.parent / "hackathon-an-2026" / "docs" / "bourbon.ia.pdf"
+    assert pdf_path.is_file(), f"PDF introuvable : {pdf_path}"
+
+    chunks = parse_pdf_file(pdf_path)
+    assert len(chunks) >= 4
+    readable_chunks = [c for c in chunks if not c["needs_ocr"]]
+    assert len(readable_chunks) >= 3
+
+    combined_lower = " ".join(c["chunk_text"] for c in readable_chunks).lower()
+    assert "bourbon" in combined_lower
+    assert "amendement" in combined_lower or "assemblée" in combined_lower
+
+    for ch in chunks:
+        text = ch["chunk_text"]
+        assert "\ufffd" not in text
+        assert not any((ord(c) < 32 and c not in "\n\r\t") or ord(c) == 127 for c in text)

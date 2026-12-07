@@ -19,7 +19,7 @@ load_dotenv()
 # ── Métadonnées & Middlewares FastAPI ──
 APP_TITLE: str = "Bourbon.IA"
 APP_DESCRIPTION: str = "Assistant législatif 100% local — API du hackathon AN 2026"
-APP_VERSION: str = "0.1.0"
+APP_VERSION: str = "2.1.0"
 GZIP_MINIMUM_SIZE: int = 1024
 
 CORS_ALLOW_ORIGIN_REGEX: str = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
