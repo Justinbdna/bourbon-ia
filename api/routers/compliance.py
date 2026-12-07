@@ -17,6 +17,8 @@ try:
         LOCAL_LLM_SEMAPHORE,
         cle_groq_serveur,
         est_llm_local,
+        get_gpu_endpoint,
+        get_llm_api_key,
         modele_groq_serveur,
         nettoyer_cle_api,
     )
@@ -43,6 +45,8 @@ except ModuleNotFoundError:
         LOCAL_LLM_SEMAPHORE,
         cle_groq_serveur,
         est_llm_local,
+        get_gpu_endpoint,
+        get_llm_api_key,
         modele_groq_serveur,
         nettoyer_cle_api,
     )
@@ -99,9 +103,12 @@ async def v2_surtransposition(payload: SurtranspositionRequest):
             llm_endpoint = GROQ_ENDPOINT
             api_key = cle_groq_serveur()
             model_name = modele_groq_serveur()
-        elif payload.llm_endpoint:
-            llm_endpoint = payload.llm_endpoint
-            api_key = nettoyer_cle_api(payload.api_key)
+        elif payload.llm_endpoint and payload.llm_endpoint.strip():
+            llm_endpoint = payload.llm_endpoint.strip()
+            api_key = nettoyer_cle_api(payload.api_key) or get_llm_api_key() or None
+        elif get_gpu_endpoint():
+            llm_endpoint = get_gpu_endpoint()
+            api_key = nettoyer_cle_api(payload.api_key) or get_llm_api_key() or None
 
         est_local = est_llm_local(payload.provider, llm_endpoint)
 

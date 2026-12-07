@@ -723,6 +723,8 @@ class PersistentRAGStore:
         for doc in documents or []:
             if not isinstance(doc, dict):
                 continue
+            if doc.get("needs_ocr") is True:
+                continue
 
             doc_id = str(doc.get("doc_id") or doc.get("celex_id") or doc.get("id") or "").strip()
             titre = str(doc.get("titre") or doc.get("title") or "").strip()

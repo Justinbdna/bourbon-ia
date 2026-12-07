@@ -121,3 +121,84 @@ def test_surtransposition_checker_llm_json_parsing():
     assert "15 jours" in parsed.delta_summary
     assert parsed.target_article == "Article 5"
     assert parsed.analysis_mode == "RAG_LLM"
+
+
+def test_surtransposition_checker_uses_gpu_endpoint_before_ollama(monkeypatch):
+    import requests as req_mod
+
+    monkeypatch.setenv("BOURBON_GPU_ENDPOINT", "http://127.0.0.1:1234/v1")
+    monkeypatch.setenv("BOURBON_LLM_API_KEY", "gpu-secret-token")
+
+    captured = {}
+
+    class _FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"status": "NATIONAL_ADDITION", "confidence": 0.87, "delta_summary": "Précision nationale via GPU endpoint."}'
+                        }
+                    }
+                ]
+            }
+
+    def _fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers or {}
+        captured["json"] = json or {}
+        return _FakeResp()
+
+    monkeypatch.setattr(req_mod, "post", _fake_post)
+
+    checker = SurtranspositionChecker()
+    res = checker.analyze_amendment(
+        "Un comité de suivi est institué par décret.",
+        target_article="Article 3",
+    )
+
+    assert captured["url"] == "http://127.0.0.1:1234/v1/chat/completions"
+    assert captured["headers"].get("Authorization") == "Bearer gpu-secret-token"
+    assert res.analysis_mode == "RAG_LLM"
+    assert res.status == "NATIONAL_ADDITION"
+    assert res.confidence == 0.87
+
+
+def test_surtransposition_route_passes_gpu_endpoint_when_omitted(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api.routers.compliance as compliance_mod
+    from api.index import app
+
+    monkeypatch.setenv("BOURBON_GPU_ENDPOINT", "http://127.0.0.1:1234/v1")
+    monkeypatch.setenv("BOURBON_LLM_API_KEY", "route-gpu-key")
+
+    seen = {}
+
+    class _FakeChecker:
+        def analyze_amendment(self, **kwargs):
+            seen.update(kwargs)
+            return SurtranspositionAnalysisResult(
+                status="STRICT_TRANSPOSITION",
+                confidence=0.91,
+                delta_summary="Routage GPU OK.",
+                target_article=kwargs.get("target_article"),
+                analysis_mode="RAG_LLM",
+            )
+
+    monkeypatch.setattr(compliance_mod, "get_surtransposition_checker", lambda: _FakeChecker())
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v2/surtransposition",
+        json={
+            "amendement_uid": "AM-GPU-1",
+            "dispositif": "Transposition conforme à la directive.",
+            "article_vise": "Article 1er",
+        },
+    )
+    assert resp.status_code == 200
+    assert seen["llm_endpoint"] == "http://127.0.0.1:1234/v1"
+    assert seen["api_key"] == "route-gpu-key"
+    assert resp.json()["analysis_mode"] == "RAG_LLM"
