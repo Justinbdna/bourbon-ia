@@ -91,11 +91,14 @@ def _extraire_champ(am: Any, *cles: str, default: Any = "") -> Any:
 def _extraire_numero(am: Any, fallback_idx: int) -> str:
     if isinstance(am, str):
         return str(fallback_idx)
-    num = _extraire_champ(am, "numero", "numero_long", "numeroLong", "id", "uid", "amendement_uid")
+    num = _extraire_champ(am, "numero", "numero_long", "numeroLong")
     if not num and isinstance(am, dict):
-        ident = am.get("identification") or am.get("amendement", {}).get("identification") or {}
+        inner = am.get("amendement") if isinstance(am.get("amendement"), dict) else {}
+        ident = am.get("identification") or inner.get("identification") or {}
         if isinstance(ident, dict):
             num = ident.get("numeroLong") or ident.get("numero")
+    if not num:
+        num = _extraire_champ(am, "id", "uid", "amendement_uid")
     return str(num).strip() if num else str(fallback_idx)
 
 

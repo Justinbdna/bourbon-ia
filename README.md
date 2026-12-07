@@ -5,7 +5,7 @@ Conçu lors du **Hackathon 2026 de l'Assemblée nationale** (Table S6, Hôtel de
 
 **[Démo en ligne](https://bourbon-ia.vercel.app/)** · **[Page officielle du Défi (Hackathon AN 2026)](https://hackathon2026.assemblee-nationale.fr/defis/de85f219-55ec-4ec4-94e0-ea61a4794dda)** · **[Présentation PDF](hackathon-an-2026/docs/bourbon.ia.pdf)** · **[Vidéo de démonstration](https://drive.google.com/file/d/1qQ96TeCVFPa59oXvuGqRI4gyOHlKo6OB/view?usp=sharing)**
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/) [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688)](https://fastapi.tiangolo.com/) [![React 19](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/) [![MCP](https://img.shields.io/badge/MCP-7%20outils-111827)](api/mcp_server.py) [![Docker Air-Gap](https://img.shields.io/badge/Docker-Air--Gap-2496ED)](docker/Dockerfile) [![Pytest](https://img.shields.io/badge/Pytest-165%20tests-22C55E)](tests) [![Vitest](https://img.shields.io/badge/Vitest-44%20tests-22C55E)](src/__tests__)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/) [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688)](https://fastapi.tiangolo.com/) [![React 19](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/) [![MCP](https://img.shields.io/badge/MCP-7%20outils-111827)](api/mcp_server.py) [![Docker Air-Gap](https://img.shields.io/badge/Docker-Air--Gap-2496ED)](docker/Dockerfile) [![Pytest](https://img.shields.io/badge/Pytest-211%20tests-22C55E)](tests) [![Vitest](https://img.shields.io/badge/Vitest-55%20tests-22C55E)](src/__tests__)
 
 ![Bourbon.IA — Assistant Législatif 100 % Local](hackathon-an-2026/images/cover.png)
 
@@ -32,7 +32,7 @@ Parti initialement de l'idée d'une IA destinée aux parlementaires, le projet a
 - **Comparateur visuel et arbitrage :** affichage mot-à-mot des écarts entre l'article de loi initial et l'amendement (ou entre concurrents), avec requalification manuelle prioritaire en un clic.
 - **Exports parlementaires :** génération directe du **Préjaune RTF** à crochets (`╓ ║ ╙`) et export JSON compatible **Éloi**.
 
-*Issu du prototype présenté en finale du Hackathon 2026 de l'Assemblée nationale, le dépôt est aujourd'hui consolidé en **v2.0** (moteur Python déterministe, base SQLite locale, serveur MCP et conteneurisation Docker).*
+*Issu du prototype présenté en finale du Hackathon 2026 de l'Assemblée nationale, le dépôt est aujourd'hui consolidé en **v2.1.0** (architecture modulaire FastAPI, RAG hybride multi-formats SQLite FTS5+RRF, connecteur GPU Air-Gap, serveur MCP et conteneurisation Docker).*
 
 ## Équipe & Remerciements
 
@@ -43,13 +43,13 @@ Parti initialement de l'idée d'une IA destinée aux parlementaires, le projet a
 
 ---
 
-# Documentation Technique (v2.0)
+# Documentation Technique (v2.1.0)
 
 ## Architecture hybride & souveraineté (`BOURBON_TEXTES_DISTANTS=0`)
 
-Confier directement une liasse à un LLM entraîne latence, résultats non reproductibles et risque d'hallucination sur la hiérarchie de l'article 98 du Règlement. Bourbon.IA v2.0 sépare la mécanique légistique déterministe de l'assistance IA à la demande :
+Confier directement une liasse à un LLM entraîne latence, résultats non reproductibles et risque d'hallucination sur la hiérarchie de l'article 98 du Règlement. Bourbon.IA v2.1.0 sépare la mécanique légistique déterministe de l'assistance IA à la demande :
 
-| Dimension | Approche tout-LLM cloud | Bourbon.IA v2.0 (hybride & local) |
+| Dimension | Approche tout-LLM cloud | Bourbon.IA v2.1.0 (hybride & local) |
 | :--- | :--- | :--- |
 | **Temps de traitement (341 amendements)** | Dizaines de secondes à quelques minutes | **~150 ms** en Python déterministe (mesuré 147–162 ms, seuil CI < 300 ms) |
 | **Règles de séance (`[Id.]`, `[Dc.]`, Art. 98 RAN)** | Probabiliste | **100 % déterministe** (120 `[Id.]`, 122 `[Dc.]`, 99 Isolés sur le témoin JOP 2030) |
@@ -57,14 +57,15 @@ Confier directement une liasse à un LLM entraîne latence, résultats non repro
 | **Usage du LLM (Ollama / LM Studio)** | Systématique sur toute la liasse | **À la demande** : résumés neutres, cas ambigus, surtransposition UE |
 | **Fiabilité des sources** | Risque d'hallucination | **Grounding strict** : retourne `"Information non disponible dans les sources"` sous le seuil |
 
-## Capacités techniques v2.0
+## Capacités techniques v2.1.0
 
 - **Moteur légistique déterministe & exports :** [`api/services/deterministic_classifier.py`](api/services/deterministic_classifier.py), [`api/deterministic_engine.py`](api/deterministic_engine.py), [`api/legal_chapeau_parser.py`](api/legal_chapeau_parser.py) et [`api/legal_typography.py`](api/legal_typography.py) analysent les chapeaux AN/Sénat, calculent l'ordre d'appel (Art. 98 RAN) et alimentent [`api/export_rtf.py`](api/export_rtf.py) (Préjaune RTF) et [`src/utils/exportEloi.js`](src/utils/exportEloi.js) (Éloi JSON).
 - **Contrôle Approfondi (SQLite) :** [`api/services/rules_engine.py`](api/services/rules_engine.py) (Art. 40, Art. 45, Art. 98, Art. 6 DDHC), [`api/services/hatvp_graph.py`](api/services/hatvp_graph.py) (déclarations Open Data HATVP) et [`api/services/chrono_debunker.py`](api/services/chrono_debunker.py) (historique des scrutins et interventions).
-- **Store RAG SQLite (`bourbon_rag.db`) :** [`api/services/rag_store.py`](api/services/rag_store.py) indexe chunks et vecteurs locaux (`/v1/embeddings`, Ollama `bge-m3` ou LM Studio) avec repli lexical BM25/TF-IDF et seuil strict `min_score = 0.45`. Sous `VERCEL=1` ou système en lecture seule, la base bascule automatiquement vers `/tmp/bourbon_rag.db` (ou le répertoire temporaire OS sous Windows).
+- **RAG hybride multi-formats & vérificateur de citations :** [`api/services/document_parsers.py`](api/services/document_parsers.py) (`.pdf` via `pypdf`, `.docx`, `.xlsx`, `.xml`, `.json`, `.csv`, `.md`, `.txt` avec détection `needs_ocr`), [`api/services/rag_store.py`](api/services/rag_store.py) (SQLite WAL + FTS5/BM25 + cosinus vectoriel + fusion **RRF k=60** + reranker optionnel, seuil strict `min_score = 0.45`, repli `/tmp` sous Vercel) et [`api/services/citation_verifier.py`](api/services/citation_verifier.py) (`POST /api/v2/rag/verify-citations`).
+- **Connecteur GPU Air-Gap & sonde `/api/health/llm` :** [`api/config.py`](api/config.py) et [`api/routers/health.py`](api/routers/health.py) exposent `GET /api/health/llm` (et `/api/v2/health/llm`) pour sonder le serveur GPU (`BOURBON_GPU_ENDPOINT`, vLLM / LiteLLM / Ollama / LM Studio), les services auxiliaires TEI/Reranker, l'allowlist VPN/Docker (`BOURBON_LLM_ALLOWLIST`) et la concurrence (`BOURBON_LLM_CONCURRENCY`).
 - **Serveur MCP Python :** [`api/mcp_server.py`](api/mcp_server.py) expose **7 outils** sur stdio (`classer_liasse_mecanique`, `inspecter_amendement`, `rechercher_sources_rag`, `generer_prejaune_rtf`, `evaluer_regles_irrecevabilite`, `verifier_influence_hatvp`, `debunker_historique_acteur`).
 - **File batch GPU & transport compressé :** [`api/services/batch_job_queue.py`](api/services/batch_job_queue.py) traite des lots jusqu'à `BOURBON_MAX_AMENDEMENTS` (`25 000` par défaut) via `POST /api/v2/jobs/submit` et `GET /api/v2/jobs/{job_id}` ; [`api/transport.py`](api/transport.py) gère la décompression gzip bornée (50 Mo) et Private Network Access.
-- **Conteneurisation Air-Gap :** [`docker/Dockerfile`](docker/Dockerfile) et [`docker/docker-compose.yml`](docker/docker-compose.yml) orchestrent Bourbon.IA + Ollama avec volume persistant `/app/data` et `BOURBON_TEXTES_DISTANTS=0`.
+- **Conteneurisation Air-Gap :** [`docker/Dockerfile`](docker/Dockerfile) et [`docker/docker-compose.yml`](docker/docker-compose.yml) orchestrent Bourbon.IA (frontend `dist/` + backend FastAPI + `scripts/`) et Ollama avec volume persistant `/app/data`, `BOURBON_LLM_ALLOWLIST=ollama` et `BOURBON_TEXTES_DISTANTS=0`.
 
 ## Arborescence du dépôt
 
@@ -74,8 +75,15 @@ bourbon-ia/
 │   ├── DEFI.md                           # Fiche structurée officielle du défi
 │   ├── docs/                             # Diaporama PDF (bourbon.ia.pdf) & vidéo de démo (.mp4)
 │   └── images/                           # Captures d'écran (cover.png, 01 à 05)
-├── api/                                  # Backend FastAPI, moteurs légistiques & serveur MCP
-│   ├── index.py                          # Point d'entrée FastAPI et routes /api/* & /api/v2/*
+├── api/                                  # Backend FastAPI modulaire, moteurs légistiques & serveur MCP
+│   ├── index.py                          # Assemblage FastAPI, middlewares & service conditionnel dist/
+│   ├── config.py                         # Configuration centralisée (GPU, allowlist, concurrency, CORS)
+│   ├── routers/                          # Routeurs spécialisés
+│   │   ├── health.py                     # /api/health & /api/health/llm (sonde GPU/TEI/Reranker)
+│   │   ├── dossiers.py                   # /api/participants & /api/v2/dossiers/*
+│   │   ├── classification.py             # /api/normalize & /api/v2/(mecanique|analyser|resumer)
+│   │   ├── compliance.py                 # /api/v2/(surtransposition|rag/*|rules/*|hatvp/*|debunker/*)
+│   │   └── jobs.py                       # /api/v2/jobs/* (file batch GPU persistante)
 │   ├── mcp_server.py                     # Serveur MCP Python (7 outils souverains)
 │   ├── schemas.py                        # Modèles Pydantic et plafonds (BOURBON_MAX_AMENDEMENTS)
 │   ├── deterministic_engine.py           # Moteur déterministe, sous-amendements, Art. 40/45/98
@@ -86,9 +94,12 @@ bourbon-ia/
 │   ├── transport.py                      # Décompression gzip bornée (50 Mo) & Private Network Access
 │   ├── data/                             # Référentiels Open Data embarqués (JSON)
 │   └── services/
+│       ├── amendment_mapper.py           # Normalisation & enrichissement des liasses d'amendements
 │       ├── deterministic_classifier.py   # Classifieur rapide O(N) ([Id.], [Dc.], Isolés)
+│       ├── document_parsers.py           # Parseurs multi-formats (.pdf, .docx, .xlsx, .xml, etc.)
+│       ├── citation_verifier.py          # Vérificateur déterministe de citations (< 5 ms)
 │       ├── golden_reference.py           # Jurisprudence témoin JOP 2030
-│       ├── rag_store.py                  # Store SQLite persistant (RAG + repli /tmp)
+│       ├── rag_store.py                  # Store SQLite hybride (FTS5 + RRF k=60 + repli /tmp)
 │       ├── rules_engine.py               # Moteur de règles d'irrecevabilité
 │       ├── hatvp_graph.py                # Graphe local des déclarations HATVP
 │       ├── chrono_debunker.py            # Debunker chronologique des scrutins/interventions
@@ -101,7 +112,7 @@ bourbon-ia/
 │   ├── components/                       # Tableau, fiche détaillée, comparateur, démo guidée
 │   ├── utils/                            # Exports RTF/Éloi, crypto AES-GCM, tri, sanitization
 │   ├── data/                             # Jeu d'exemple JOP 2030 & fixtures UE
-│   └── __tests__/                        # 44 tests Vitest
+│   └── __tests__/                        # 55 tests Vitest
 ├── scripts/                              # Scripts CLI (indexés dans scripts/README.md)
 │   ├── ingest_corpus.py                  # Ingestion SQLite hors-ligne & inspection (--status)
 │   ├── construire_deputes_historique.py  # Reconstruction AMO30 (1997+)
@@ -110,7 +121,7 @@ bourbon-ia/
 ├── docs/                                 # ARCHITECTURE.md & DATA_MAPPING_TRICOTEUSES.md
 ├── docker/                               # Dockerfile multi-stage & docker-compose.yml (Air-Gap)
 ├── reports/                              # temoin_classification_golden.json (JOP 2030)
-├── tests/                                # 165 tests Pytest backend et intégration
+├── tests/                                # 211 tests Pytest backend et intégration
 ├── .env.example                          # Configuration par défaut (Air-Gap)
 ├── SECURITY.md                           # Modèle de menace, Air-Gap et anti-SSRF
 └── vercel.json                           # Configuration Vercel et en-têtes de sécurité
@@ -155,10 +166,10 @@ python3 api/mcp_server.py
 ### Suite de tests et qualité
 
 ```bash
-# Backend (165 tests Pytest)
+# Backend (211 tests Pytest)
 pytest -W error::DeprecationWarning
 
-# Frontend (44 tests Vitest), linter et build
+# Frontend (55 tests Vitest), linter et build
 npm test -- --run
 npm run lint
 npm run build

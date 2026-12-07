@@ -149,3 +149,61 @@ def test_surtransposition_endpoint_and_checker_no_broken_cache_method():
 def test_pydantic_enforces_max_amendements_limit(path: str, body: dict):
     resp = client.post(path, json=body)
     assert resp.status_code == 422
+
+
+def test_mount_frontend_dist_behavior_and_api_exclusion(tmp_path: Path):
+    from fastapi import FastAPI
+    from api.index import _mount_frontend_dist
+
+    # 1. Cas Vercel Serverless (dist absent ou sans index.html) : aucun montage
+    serverless_app = FastAPI()
+    assert _mount_frontend_dist(serverless_app, tmp_path / "missing_dist") is False
+
+    # 2. Cas Docker / self-hosted (dist/index.html + assets présents)
+    dist_dir = tmp_path / "dist"
+    assets_dir = dist_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<!doctype html><html><body>Bourbon SPA</body></html>", encoding="utf-8")
+    (dist_dir / "robots.txt").write_text("User-agent: *\nAllow: /\n", encoding="utf-8")
+    (assets_dir / "app.js").write_text("console.log('bourbon');", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("SECRET_SHOULD_NOT_LEAK", encoding="utf-8")
+
+    local_app = FastAPI()
+
+    @local_app.get("/api/health")
+    def _h():
+        return {"status": "ok"}
+
+    assert _mount_frontend_dist(local_app, dist_dir) is True
+    local_client = TestClient(local_app)
+
+    r_root = local_client.get("/")
+    assert r_root.status_code == 200
+    assert "Bourbon SPA" in r_root.text
+
+    r_spa = local_client.get("/dossier/123")
+    assert r_spa.status_code == 200
+    assert "Bourbon SPA" in r_spa.text
+
+    r_asset = local_client.get("/assets/app.js")
+    assert r_asset.status_code == 200
+    assert "bourbon" in r_asset.text
+
+    r_robots = local_client.get("/robots.txt")
+    assert r_robots.status_code == 200
+    assert "User-agent" in r_robots.text
+
+    r_api_ok = local_client.get("/api/health")
+    assert r_api_ok.status_code == 200
+    assert r_api_ok.json() == {"status": "ok"}
+
+    r_api_missing = local_client.get("/api/route-inexistante")
+    assert r_api_missing.status_code == 404
+    assert r_api_missing.json() == {"detail": "Not Found"}
+
+    r_api_root = local_client.get("/api")
+    assert r_api_root.status_code == 404
+    assert r_api_root.json() == {"detail": "Not Found"}
+
+    r_trav = local_client.get("/../secret.txt")
+    assert "SECRET_SHOULD_NOT_LEAK" not in r_trav.text

@@ -1196,6 +1196,60 @@ def _extract_pdf_operators_text(stream_bytes: bytes) -> tuple[str, bool]:
     return joined.strip(), has_text_ops
 
 
+def _collapse_spaced_pdf_chars(text: str) -> str:
+    """Recolle les caractères espacés lettre par lettre dans certains PDF (ex. exports Canva)."""
+    out_lines: list[str] = []
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        tokens = [t for t in re.split(r"\s+", stripped) if t]
+        single_ratio = (sum(1 for t in tokens if len(t) == 1) / len(tokens)) if tokens else 0.0
+        if len(tokens) >= 4 and single_ratio >= 0.75:
+            parts = re.split(r"(?:\xa0| {2,})", stripped)
+            rebuilt = " ".join(p.replace(" ", "") for p in parts if p.strip())
+            out_lines.append(rebuilt)
+        else:
+            out_lines.append(line.replace("\xa0", " "))
+    return "\n".join(out_lines)
+
+
+def _is_readable_pdf_text(text: str) -> bool:
+    """Vérifie qu'un texte extrait d'une page PDF est lisible (hors glyphes CID corrompus)."""
+    clean = (text or "").strip()
+    if not clean:
+        return False
+    total = len(clean)
+    control_count = sum(
+        1
+        for c in clean
+        if (ord(c) < 32 and c not in "\n\r\t")
+        or ord(c) == 127
+        or c == "\ufffd"
+        or 0xE000 <= ord(c) <= 0xF8FF
+    )
+    printable_count = sum(
+        1
+        for c in clean
+        if ((ord(c) >= 32 and ord(c) != 127 and c != "\ufffd" and not (0xE000 <= ord(c) <= 0xF8FF)) and c.isprintable())
+        or c in "\n\r\t"
+    )
+    readable_count = sum(
+        1
+        for c in clean
+        if c.isalnum() or c.isspace() or c in ".,;:!?'-–—()[]«»\"°€%/+&"
+    )
+    if control_count / total > 0.05:
+        return False
+    if printable_count / total < 0.85:
+        return False
+    if readable_count / total < 0.75:
+        return False
+    if total >= 25 and not re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ]{2,}", clean):
+        return False
+    if total >= 40 and not re.search(r"\s", clean) and "http" not in clean.lower():
+        return False
+    return True
+
+
 def _extract_pdf_pages_pure_python(pdf_bytes: bytes) -> list[str]:
     """Extracteur PDF minimal pur Python pour flux texte simples `(texte) Tj` / `TJ`."""
     if not pdf_bytes.lstrip().startswith(b"%PDF"):
@@ -1229,7 +1283,7 @@ def _extract_pdf_pages_pure_python(pdf_bytes: bytes) -> list[str]:
 
         txt, has_ops = _extract_pdf_operators_text(stream_data)
         if has_ops or b"BT" in stream_data:
-            pages_texts.append(txt)
+            pages_texts.append(txt if _is_readable_pdf_text(txt) else "")
         else:
             # Vérifie si le flux est un flux binaire opaque sans opérateur texte
             non_printable = sum(1 for b in stream_data[:512] if b < 9 or (14 <= b < 32) or b > 126)
@@ -1282,7 +1336,8 @@ def parse_pdf_file(
         try:
             reader = pdf_lib.PdfReader(str(path))
             for page in reader.pages:
-                page_texts.append((page.extract_text() or "").strip())
+                extracted = _collapse_spaced_pdf_chars(page.extract_text() or "").strip()
+                page_texts.append(extracted)
         except Exception:
             page_texts = _extract_pdf_pages_pure_python(path.read_bytes())
     else:
@@ -1291,8 +1346,9 @@ def parse_pdf_file(
     chunks: list[dict[str, Any]] = []
     for page_num, p_text in enumerate(page_texts, start=1):
         clean_p = (p_text or "").strip()
-        needs_ocr = len(clean_p) < 50
-        if not clean_p:
+        readable = _is_readable_pdf_text(clean_p)
+        needs_ocr = (not readable) or len(clean_p) < 50
+        if not clean_p or not readable:
             chunks.append(
                 _make_chunk(
                     doc_id=resolved_doc_id,
