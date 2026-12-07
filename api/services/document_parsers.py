@@ -791,7 +791,8 @@ def parse_docx_file(
                 cells = [c.text.strip() for c in row.cells if c.text and c.text.strip()]
                 if cells:
                     lines.append(" | ".join(cells))
-    except ImportError:
+    except Exception:
+        lines.clear()
         w_ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         with zipfile.ZipFile(path, "r") as zf:
             if "word/document.xml" not in zf.namelist():
@@ -967,8 +968,8 @@ def parse_xlsx_file(
         finally:
             wb.close()
         return chunks
-    except ImportError:
-        pass
+    except Exception:
+        chunks.clear()
 
     with zipfile.ZipFile(path, "r") as zf:
         names = set(zf.namelist())
@@ -1278,9 +1279,12 @@ def parse_pdf_file(
             pdf_lib = None
 
     if pdf_lib is not None:
-        reader = pdf_lib.PdfReader(str(path))
-        for page in reader.pages:
-            page_texts.append((page.extract_text() or "").strip())
+        try:
+            reader = pdf_lib.PdfReader(str(path))
+            for page in reader.pages:
+                page_texts.append((page.extract_text() or "").strip())
+        except Exception:
+            page_texts = _extract_pdf_pages_pure_python(path.read_bytes())
     else:
         page_texts = _extract_pdf_pages_pure_python(path.read_bytes())
 
