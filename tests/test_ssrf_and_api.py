@@ -218,3 +218,80 @@ def test_ssrf_blocks_rebinding_domains_in_cloud(monkeypatch):
         validate_endpoint_url("http://127.0.0.1.nip.io:11434/v1")
     with pytest.raises(ValueError, match="Accès aux hôtes locaux interdit"):
         validate_endpoint_url("http://ollama.local:11434/v1")
+
+
+def test_sanitize_log_message_redacts_vllm_sk_and_short_bearer():
+    """Masquage des clés sk-*, vllm-* et Bearer <token> sans double masquage."""
+    raw = (
+        "Failed auth sk-proj1234567890abcd and vllm-secret123456 "
+        "header Authorization: Bearer tok123 and existing Bearer [REDACTED]"
+    )
+    sanitized = sanitize_log_message(raw, key="custom-secret-key")
+    assert "sk-proj1234567890abcd" not in sanitized
+    assert "vllm-secret123456" not in sanitized
+    assert "tok123" not in sanitized
+    assert "Bearer [REDACTED]" in sanitized
+    assert "[REDACTED]]" not in sanitized
+
+
+def test_ssrf_blocks_private_and_cgnat_without_allowlist_in_all_envs(monkeypatch):
+    """Les IP privées / CGNAT sans allowlist VPN sont bloquées en local comme en Cloud."""
+    monkeypatch.delenv("VERCEL", raising=False)
+    for var in ("BOURBON_LLM_ALLOWLIST", "BOURBON_LLM_ALLOWLIST_HOSTS", "BOURBON_LLM_ALLOWLIST_CIDRS"):
+        monkeypatch.delenv(var, raising=False)
+
+    for url in (
+        "http://10.0.1.5:8000/v1",
+        "http://172.16.0.10:8000/v1",
+        "http://192.168.1.50:8000/v1",
+        "http://100.64.0.10:8000/v1",
+    ):
+        with pytest.raises(ValueError, match="Accès aux réseaux privés et métadonnées interdit"):
+            validate_endpoint_url(url)
+
+
+def test_ssrf_vpn_allowlist_allows_cidr_and_hosts_but_never_metadata(monkeypatch):
+    """L'allowlist VPN autorise CIDR/wildcards, mais ne contourne jamais les métadonnées cloud."""
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("BOURBON_LLM_ALLOWLIST_CIDRS", "100.64.0.0/10, 169.254.0.0/16")
+    monkeypatch.setenv("BOURBON_LLM_ALLOWLIST_HOSTS", "vllm.gpu.internal, metadata.google.internal")
+    monkeypatch.setenv("BOURBON_LLM_ALLOWLIST", "*.bourbon.vpn")
+
+    assert validate_endpoint_url("https://100.64.12.5:8000/v1") == "https://100.64.12.5:8000/v1"
+    assert validate_endpoint_url("https://vllm.gpu.internal:8000/v1") == "https://vllm.gpu.internal:8000/v1"
+    assert validate_endpoint_url("https://node1.bourbon.vpn/v1") == "https://node1.bourbon.vpn/v1"
+
+    for meta_url in (
+        "http://169.254.169.254/latest/meta-data/",
+        "http://169.254.170.2/v2/metadata",
+        "http://metadata.google.internal/computeMetadata/v1/",
+        "http://metadata.goog/computeMetadata/v1/",
+        "http://[fd00:ec2::254]/latest/meta-data/",
+        "http://[fe80::1]/",
+    ):
+        with pytest.raises(ValueError, match="Accès aux réseaux privés et métadonnées interdit"):
+            validate_endpoint_url(meta_url)
+
+
+def test_ssrf_dns_fail_closed_and_resolved_private_ip_blocked(monkeypatch):
+    """Un échec DNS est fail-closed et une résolution vers IP privée non allowlistée est bloquée."""
+    import socket
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    for var in ("BOURBON_LLM_ALLOWLIST", "BOURBON_LLM_ALLOWLIST_HOSTS", "BOURBON_LLM_ALLOWLIST_CIDRS"):
+        monkeypatch.delenv(var, raising=False)
+
+    def _raise_gaierror(*_args, **_kwargs):
+        raise socket.gaierror("DNS resolution failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _raise_gaierror)
+    with pytest.raises(ValueError, match="SSRF fail-closed"):
+        validate_endpoint_url("https://unresolvable.invalid/v1")
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.20.30.40", 443))],
+    )
+    with pytest.raises(ValueError, match="Accès aux réseaux privés et métadonnées interdit"):
+        validate_endpoint_url("https://rebind.example.org/v1")
