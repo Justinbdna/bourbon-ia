@@ -6,7 +6,7 @@ Permet de charger hors-ligne dans `bourbon_rag.db` (ou `BOURBON_DB_PATH`) :
   - les règles d'irrecevabilité (--rules)
   - les déclarations Open Data HATVP (--hatvp)
   - l'historique des scrutins & interventions (--history)
-  - les documents de référence .md, .txt, .json (--docs)
+  - les documents de référence multi-formats (.pdf, .docx, .xlsx, .xml, .json, .csv, .md, .txt) (--docs)
   - et d'inspecter le volume indexé dans les 4 tables (--status)
 
 Exemples d'usage :
@@ -34,6 +34,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from api.services.chrono_debunker import ChronoDebunkerStore  # noqa: E402
+from api.services.document_parsers import SUPPORTED_DOCUMENT_EXTENSIONS, parse_document  # noqa: E402
 from api.services.hatvp_graph import HATVPGraphStore  # noqa: E402
 from api.services.rag_store import PersistentRAGStore, resolve_sqlite_db_path  # noqa: E402
 from api.services.rules_engine import LegislativeRulesEngine  # noqa: E402
@@ -193,7 +194,7 @@ def ingest_docs_path(
     if not target.exists():
         raise FileNotFoundError(f"Chemin documentaire introuvable : {target}")
 
-    allowed_exts = {".md", ".txt", ".json"}
+    allowed_exts = SUPPORTED_DOCUMENT_EXTENSIONS
     files = (
         [target]
         if target.is_file()
@@ -205,50 +206,9 @@ def ingest_docs_path(
         ext = fpath.suffix.lower()
         if ext not in allowed_exts:
             continue
-        raw = fpath.read_text(encoding="utf-8")
-        doc_id = fpath.stem
-
-        if ext == ".json":
-            parsed = json.loads(raw)
-            if isinstance(parsed, list):
-                inserted += rag_store.ingest_documents(parsed, try_remote_embedding=try_remote_embedding)
-            elif isinstance(parsed, dict):
-                if isinstance(parsed.get("documents"), list):
-                    inserted += rag_store.ingest_documents(parsed["documents"], try_remote_embedding=try_remote_embedding)
-                elif isinstance(parsed.get("chunks"), list):
-                    inserted += rag_store.ingest_documents(parsed["chunks"], try_remote_embedding=try_remote_embedding)
-                elif isinstance(parsed.get("articles"), dict):
-                    titre = str(parsed.get("titre") or parsed.get("title") or doc_id)
-                    doc_key = str(parsed.get("doc_id") or parsed.get("uid") or doc_id)
-                    docs_payload = [
-                        {
-                            "doc_id": doc_key,
-                            "titre": titre,
-                            "article_ref": str(art_ref),
-                            "source_type": "document_reference",
-                            "chunk_text": str(art_text),
-                        }
-                        for art_ref, art_text in parsed["articles"].items()
-                        if str(art_text).strip()
-                    ]
-                    inserted += rag_store.ingest_documents(docs_payload, try_remote_embedding=try_remote_embedding)
-                else:
-                    if not parsed.get("doc_id"):
-                        parsed["doc_id"] = doc_id
-                    inserted += rag_store.ingest_documents([parsed], try_remote_embedding=try_remote_embedding)
-            continue
-
-        sections = _chunk_text_by_sections(raw, default_title=doc_id)
-        for idx, (art_ref, chunk_text) in enumerate(sections, start=1):
-            rag_store.ingest_chunk(
-                doc_id=doc_id,
-                titre=doc_id.replace("_", " "),
-                article_ref=art_ref or f"Section {idx}",
-                source_type="document_reference",
-                chunk_text=chunk_text,
-                try_remote_embedding=try_remote_embedding,
-            )
-            inserted += 1
+        chunks = parse_document(fpath, source_type="document_reference")
+        if chunks:
+            inserted += rag_store.ingest_documents(chunks, try_remote_embedding=try_remote_embedding)
 
     return inserted
 
@@ -278,7 +238,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rules", type=Path, help="Fichier de règles d'irrecevabilité (.json, .csv, .md)")
     parser.add_argument("--hatvp", type=Path, help="Fichier Open Data HATVP (.json, .csv)")
     parser.add_argument("--history", type=Path, help="Fichier historique des scrutins/interventions (.json, .csv)")
-    parser.add_argument("--docs", type=Path, help="Dossier ou fichier documentaire (.md, .txt, .json)")
+    parser.add_argument(
+        "--docs",
+        type=Path,
+        help="Dossier ou fichier documentaire (.pdf, .docx, .xlsx, .xml, .json, .csv, .md, .txt)",
+    )
     parser.add_argument("--status", action="store_true", help="Affiche le nombre d'entrées des 4 tables SQLite")
     parser.add_argument("--db-path", type=Path, default=None, help="Chemin explicite vers la base SQLite")
     parser.add_argument(

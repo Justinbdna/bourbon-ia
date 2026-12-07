@@ -35,6 +35,7 @@ from __future__ import annotations
 import os
 import ipaddress
 import socket
+import time
 import urllib.parse
 import json
 import logging
@@ -43,28 +44,191 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+try:
+    from api.config import (
+        get_embedding_api_key,
+        get_gpu_endpoint,
+        get_llm_allowlist,
+        get_llm_api_key,
+        get_reranker_api_key,
+        nettoyer_cle_api,
+    )
+except ModuleNotFoundError:
+    from config import (  # type: ignore
+        get_embedding_api_key,
+        get_gpu_endpoint,
+        get_llm_allowlist,
+        get_llm_api_key,
+        get_reranker_api_key,
+        nettoyer_cle_api,
+    )
+
 logger = logging.getLogger("bourbon.llm_semantic")
+
+_METADATA_HOSTNAMES: frozenset[str] = frozenset(
+    {
+        "169.254.169.254",
+        "169.254.170.2",
+        "metadata.google.internal",
+        "metadata.goog",
+        "fd00:ec2::254",
+    }
+)
+_METADATA_IPS = frozenset(
+    {
+        ipaddress.ip_address("169.254.169.254"),
+        ipaddress.ip_address("169.254.170.2"),
+        ipaddress.ip_address("fd00:ec2::254"),
+    }
+)
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_LINK_LOCAL_V4 = ipaddress.ip_network("169.254.0.0/16")
+_LINK_LOCAL_V6 = ipaddress.ip_network("fe80::/10")
+_LOCAL_LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1"})
+_REBINDING_DOMAINS: tuple[str, ...] = ("localtest.me", "nip.io", "sslip.io")
+_LOCAL_TLDS: tuple[str, ...] = (".local", ".internal", ".localhost", ".lan")
+
+LLM_RETRY_MAX_RETRIES: int = 2
+LLM_RETRY_BASE_DELAY: float = 0.25
 
 
 def sanitize_log_message(msg: str, key: Optional[str] = None) -> str:
-    """Masque les clés API (Groq, OpenAI, etc.) dans les exceptions et logs."""
+    """Masque les clés API (Groq, OpenAI, vLLM, Bearer, etc.) dans les exceptions et logs."""
     if not msg:
         return ""
-    clean = re.sub(r"gsk_[a-zA-Z0-9_-]{20,}", "[REDACTED_API_KEY]", str(msg))
-    clean = re.sub(r"Bearer\s+[a-zA-Z0-9_\-\.]{15,}", "Bearer [REDACTED]", clean)
+    clean = str(msg)
+    clean = re.sub(r"gsk_[a-zA-Z0-9_-]{20,}", "[REDACTED_API_KEY]", clean)
+    clean = re.sub(r"sk-[a-zA-Z0-9_-]{12,}", "[REDACTED_API_KEY]", clean)
+    clean = re.sub(r"vllm-[a-zA-Z0-9_-]{10,}", "[REDACTED_API_KEY]", clean)
+    clean = re.sub(
+        r"(?i)\bBearer\s+(?!\[REDACTED\])([^\s,;\"'<>]+)",
+        "Bearer [REDACTED]",
+        clean,
+    )
     if key and len(key) > 5 and key in clean:
         clean = clean.replace(key, "[REDACTED_API_KEY]")
     return clean
 
 
+def mask_endpoint_credentials(url: Optional[str]) -> str:
+    """Masque userinfo, paramètres de requête sensibles et clés API dans une URL d'endpoint."""
+    if not url:
+        return ""
+    raw = str(url).strip()
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+        netloc = parsed.netloc
+        if parsed.username is not None or parsed.password is not None:
+            host_port = netloc.split("@", 1)[-1]
+            netloc = f"***:***@{host_port}" if parsed.password is not None else f"***@{host_port}"
+        query = parsed.query
+        if query:
+            params = urllib.parse.parse_qsl(query, keep_blank_values=True)
+            masked_params = []
+            for k, v in params:
+                kl = k.lower()
+                if kl in {"api_key", "apikey", "key", "token", "access_token", "secret", "password", "auth"} or any(
+                    tok in kl for tok in ("key", "token", "secret", "password")
+                ):
+                    masked_params.append((k, "[REDACTED]"))
+                else:
+                    masked_params.append((k, v))
+            query = urllib.parse.urlencode(masked_params).replace("%5BREDACTED%5D", "[REDACTED]")
+        rebuilt = urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, query, parsed.fragment))
+        return sanitize_log_message(rebuilt)
+    except Exception:
+        return sanitize_log_message(raw)
+
+
+def _resolve_effective_api_key(api_key: Optional[str] = None, purpose: str = "llm") -> str:
+    """Résout la clé API effective (explicite sinon variable d'environnement du service)."""
+    cleaned = nettoyer_cle_api(api_key)
+    if cleaned and cleaned != "local-key":
+        return cleaned
+    purpose_norm = (purpose or "llm").strip().lower()
+    if purpose_norm in ("embedding", "embeddings", "tei"):
+        return get_embedding_api_key()
+    if purpose_norm == "reranker":
+        return get_reranker_api_key()
+    return get_llm_api_key()
+
+
+def build_auth_headers(api_key: Optional[str] = None, purpose: str = "llm") -> dict[str, str]:
+    """Construit les en-têtes d'authentification Bearer si une clé API est configurée."""
+    effective_key = _resolve_effective_api_key(api_key=api_key, purpose=purpose)
+    if not effective_key:
+        return {}
+    return {"Authorization": f"Bearer {effective_key}"}
+
+
+def _unwrap_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    return ip
+
+
+def _is_metadata_or_link_local_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    base = _unwrap_ip(ip)
+    if base in _METADATA_IPS or base.is_link_local:
+        return True
+    if isinstance(base, ipaddress.IPv4Address) and base in _LINK_LOCAL_V4:
+        return True
+    if isinstance(base, ipaddress.IPv6Address) and base in _LINK_LOCAL_V6:
+        return True
+    return False
+
+
+def _is_private_or_restricted_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    base = _unwrap_ip(ip)
+    if base.is_private or base.is_loopback or base.is_reserved or base.is_multicast or base.is_unspecified:
+        return True
+    if isinstance(base, ipaddress.IPv4Address) and base in _CGNAT_NETWORK:
+        return True
+    return False
+
+
+def _parse_allowlist() -> tuple[
+    set[str],
+    list[str],
+    list[ipaddress.IPv4Address | ipaddress.IPv6Address],
+    list[ipaddress.IPv4Network | ipaddress.IPv6Network],
+]:
+    exact_hosts: set[str] = set()
+    wildcard_suffixes: list[str] = []
+    allowed_ips: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    allowed_cidrs: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for raw_entry in get_llm_allowlist():
+        entry = raw_entry.strip().lower().rstrip(".")
+        if not entry:
+            continue
+        if "/" in entry:
+            try:
+                allowed_cidrs.append(ipaddress.ip_network(entry, strict=False))
+                continue
+            except ValueError:
+                pass
+        try:
+            allowed_ips.append(_unwrap_ip(ipaddress.ip_address(entry)))
+            continue
+        except ValueError:
+            pass
+        if entry.startswith("*.") and len(entry) > 2:
+            wildcard_suffixes.append(entry[2:])
+        else:
+            exact_hosts.add(entry)
+    return exact_hosts, wildcard_suffixes, allowed_ips, allowed_cidrs
+
+
 def validate_endpoint_url(endpoint: Optional[str]) -> str:
     """
-    Validation anti-SSRF de l'URL du serveur LLM.
-    En environnement Cloud / Vercel (VERCEL='1'), bloque impérativement :
-      - Tout schéma non HTTP/HTTPS
-      - Les hôtes locaux (localhost, 127.0.0.1, 0.0.0.0, [::1])
-      - Les adresses de métadonnées cloud (169.254.169.254, metadata.google.internal)
-      - Les plages d'adresses IP privées RFC 1918 (10.x, 172.16.x, 192.168.x)
+    Validation anti-SSRF stricte de l'URL du serveur LLM / TEI / Reranker :
+      - Refuse tout schéma autre que http/https et tout hôte vide.
+      - Bloque sans exception (même si allowlisté) les endpoints de métadonnées cloud
+        et les IP link-local (169.254.0.0/16, fe80::/10, fd00:ec2::254).
+      - Autorise les plages privées/CGNAT (10.x, 172.16.x, 192.168.x, 100.64.0.0/10)
+        uniquement via l'allowlist VPN (`BOURBON_LLM_ALLOWLIST*`).
+      - Résout les hôtes non-IP (hors loopback local et hors allowlist explicite) en
+        fail-closed sur `socket.gaierror`.
     """
     if not endpoint or not str(endpoint).strip():
         return DEFAULT_ENDPOINT
@@ -73,39 +237,98 @@ def validate_endpoint_url(endpoint: Optional[str]) -> str:
     parsed = urllib.parse.urlsplit(url)
 
     if parsed.scheme.lower() not in ("http", "https"):
-        raise ValueError(f"Protocole non sécurisé ou invalide : '{parsed.scheme}'. Seuls HTTP et HTTPS sont autorisés.")
+        raise ValueError(
+            f"Protocole non sécurisé ou invalide : '{parsed.scheme}'. Seuls HTTP et HTTPS sont autorisés."
+        )
 
-    hostname = (parsed.hostname or "").lower()
+    hostname = (parsed.hostname or "").lower().rstrip(".")
     if not hostname:
         raise ValueError("URL d'endpoint invalide : nom d'hôte manquant.")
 
+    # 1. Blocage inconditionnel des métadonnées cloud (y compris sous-domaines et IP link-local)
+    if hostname in _METADATA_HOSTNAMES or hostname.endswith((".metadata.google.internal", ".metadata.goog")):
+        raise ValueError("Accès aux réseaux privés et métadonnées interdit (SSRF protection).")
+
+    literal_ip: Optional[ipaddress.IPv4Address | ipaddress.IPv6Address] = None
+    try:
+        literal_ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal_ip = None
+
+    if literal_ip is not None and _is_metadata_or_link_local_ip(literal_ip):
+        raise ValueError("Accès aux réseaux privés et métadonnées interdit (SSRF protection).")
+
+    exact_hosts, wildcard_suffixes, allowed_ips, allowed_cidrs = _parse_allowlist()
+
+    def _is_host_allowlisted(host: str) -> bool:
+        return host in exact_hosts or any(host.endswith(f".{suffix}") for suffix in wildcard_suffixes)
+
+    def _is_ip_allowlisted(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        base = _unwrap_ip(ip_obj)
+        return any(base == aip for aip in allowed_ips) or any(base in net for net in allowed_cidrs)
+
     is_cloud = os.environ.get("VERCEL") == "1"
-    if is_cloud:
-        if (
-            hostname in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal")
-            or hostname.endswith((".local", ".internal", ".localhost", ".lan", "localtest.me", "nip.io", "sslip.io"))
-        ):
+
+    # 2. Cas des IP littérales
+    if literal_ip is not None:
+        base_ip = _unwrap_ip(literal_ip)
+        if _is_ip_allowlisted(base_ip):
+            return url
+        if base_ip.is_loopback or hostname in _LOCAL_LOOPBACK_HOSTS:
+            if not is_cloud:
+                return url
+            raise ValueError("Accès aux hôtes locaux interdit en environnement Cloud (SSRF protection).")
+        if _is_private_or_restricted_ip(base_ip):
+            raise ValueError("Accès aux réseaux privés et métadonnées interdit (SSRF protection).")
+        return url
+
+    # 3. Cas des noms de domaine locaux / loopback
+    if hostname == "localhost" or hostname.endswith(".localhost"):
+        if _is_host_allowlisted(hostname):
+            return url
+        if not is_cloud and hostname == "localhost":
+            return url
+        if is_cloud:
             raise ValueError("Accès aux hôtes locaux interdit en environnement Cloud (SSRF protection).")
 
-        def _check_ip(ip_str: str) -> None:
-            ip = ipaddress.ip_address(ip_str)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or str(ip) == "169.254.169.254":
-                raise ValueError("Accès aux réseaux privés et métadonnées interdit en environnement Cloud (SSRF protection).")
+    if _is_host_allowlisted(hostname):
+        return url
 
+    if is_cloud and (
+        hostname.endswith(_LOCAL_TLDS)
+        or any(hostname == dom or hostname.endswith(f".{dom}") for dom in _REBINDING_DOMAINS)
+    ):
+        raise ValueError("Accès aux hôtes locaux interdit en environnement Cloud (SSRF protection).")
+
+    # 4. Hôte non-IP (hors loopback local et hors allowlist explicite) : résolution DNS fail-closed
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(hostname, port)
+    except socket.gaierror as exc:
+        raise ValueError(f"Résolution DNS impossible pour '{hostname}' (SSRF fail-closed) : {exc}") from exc
+
+    if not infos:
+        raise ValueError(f"Aucune adresse IP résolue pour '{hostname}' (SSRF fail-closed).")
+
+    for info in infos:
+        sockaddr = info[4]
+        if not sockaddr or not sockaddr[0]:
+            continue
+        ip_str = str(sockaddr[0]).split("%", 1)[0]
         try:
-            _check_ip(hostname)
-        except ValueError as ip_err:
-            if "Accès" in str(ip_err):
-                raise
-            # Hostname non-IP : vérifier les adresses résolues par DNS si disponibles
-            try:
-                infos = socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme.lower() == "https" else 80))
-                for info in infos:
-                    sockaddr = info[4]
-                    if sockaddr and sockaddr[0]:
-                        _check_ip(sockaddr[0])
-            except socket.gaierror:
-                pass
+            resolved_ip = _unwrap_ip(ipaddress.ip_address(ip_str))
+        except ValueError:
+            continue
+        if _is_metadata_or_link_local_ip(resolved_ip):
+            raise ValueError("Accès aux réseaux privés et métadonnées interdit (SSRF protection).")
+        if _is_ip_allowlisted(resolved_ip):
+            continue
+        if resolved_ip.is_loopback:
+            if is_cloud:
+                raise ValueError("Accès aux hôtes locaux interdit en environnement Cloud (SSRF protection).")
+            raise ValueError("Accès aux réseaux privés et métadonnées interdit (SSRF protection).")
+        if _is_private_or_restricted_ip(resolved_ip):
+            raise ValueError("Accès aux réseaux privés et métadonnées interdit (SSRF protection).")
 
     return url
 
@@ -130,11 +353,11 @@ def is_local_endpoint(endpoint: Optional[str]) -> bool:
 def normalize_openai_base_url(endpoint: Optional[str]) -> str:
     """
     Valide et normalise une URL de base compatible OpenAI pour qu'elle se termine
-    systématiquement par `/v1` (sans écraser `/v1` ni le doubler en `/v1/v1`).
-    Le SDK OpenAI construira ainsi toujours `<base>/v1/chat/completions`.
+    systématiquement par `/v1` (sans écraser `/v1` ni le doubler en `/v1/v1`),
+    y compris si l'appelant passe `/chat/completions`, `/embeddings` ou `/models`.
     """
     url = validate_endpoint_url(endpoint).rstrip("/")
-    url = re.sub(r"/chat/completions$", "", url, flags=re.IGNORECASE).rstrip("/")
+    url = re.sub(r"/(?:chat/completions|embeddings|models)$", "", url, flags=re.IGNORECASE).rstrip("/")
     url = re.sub(r"(?:/v1)+$", "/v1", url, flags=re.IGNORECASE)
     if not re.search(r"/v1$", url, flags=re.IGNORECASE):
         url = f"{url}/v1"
@@ -646,8 +869,83 @@ def _repli_nouveau(motif: str) -> LLMClassificationResponse:
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 6. ORCHESTRATEUR
+# 6. ORCHESTRATEUR & RÉSILIENCE RÉSEAU (vLLM / LiteLLM / OpenAI-compatible)
 # ══════════════════════════════════════════════════════════════════════════
+def _extract_http_status_code(exc: Exception) -> Optional[int]:
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        return status
+    resp = getattr(exc, "response", None)
+    if resp is not None:
+        resp_status = getattr(resp, "status_code", None)
+        if isinstance(resp_status, int):
+            return resp_status
+    msg = str(exc)
+    for code in (401, 403, 429, 503):
+        if re.search(rf"\b{code}\b", msg):
+            return code
+    return None
+
+
+def _is_retryable_llm_error(exc: Exception) -> bool:
+    status = _extract_http_status_code(exc)
+    if status in (429, 503):
+        return True
+    return type(exc).__name__ in ("RateLimitError", "ServiceUnavailableError")
+
+
+def _retry_delay_seconds(exc: Exception, attempt: int, base_delay: float) -> float:
+    delay = min(2.0, max(0.0, float(base_delay)) * (2 ** attempt))
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None) if resp is not None else None
+    if headers is not None and hasattr(headers, "get"):
+        retry_after = headers.get("Retry-After") or headers.get("retry-after")
+        if retry_after is not None:
+            try:
+                return min(2.0, max(0.0, float(retry_after)))
+            except ValueError:
+                pass
+    return delay
+
+
+def _create_chat_completion_with_retry(
+    client: Any,
+    *,
+    max_retries: int = LLM_RETRY_MAX_RETRIES,
+    base_delay: float = LLM_RETRY_BASE_DELAY,
+    **create_kwargs: Any,
+) -> Any:
+    bounded_retries = max(0, min(2, int(max_retries)))
+    for attempt in range(bounded_retries + 1):
+        try:
+            return client.chat.completions.create(**create_kwargs)
+        except Exception as exc:
+            if attempt >= bounded_retries or not _is_retryable_llm_error(exc):
+                raise
+            delay = _retry_delay_seconds(exc, attempt, base_delay)
+            if delay > 0:
+                time.sleep(delay)
+
+
+def _format_llm_error_message(exc: Exception, effective_api_key: str) -> str:
+    """Classe proprement les erreurs HTTP / réseau et masque toute clé secrète."""
+    exc_str = sanitize_log_message(str(exc), effective_api_key)
+    exc_name = type(exc).__name__
+    status = _extract_http_status_code(exc)
+
+    if status == 401 or "AuthenticationError" in exc_name or "Invalid API Key" in exc_str or "invalid_api_key" in exc_str:
+        return "⚠️ Clé API invalide ou expirée. Veuillez vérifier et mettre à jour votre clé dans les Réglages IA."
+    if status == 403 or "PermissionDeniedError" in exc_name:
+        return "⚠️ Accès refusé par le serveur IA (HTTP 403). Vérifiez vos autorisations et votre clé API."
+    if status == 429 or "RateLimitError" in exc_name:
+        return "⚠️ Serveur IA saturé ou quota dépassé (HTTP 429) après tentatives."
+    if status == 503 or "ServiceUnavailableError" in exc_name:
+        return "⚠️ Serveur IA temporairement indisponible (HTTP 503) après tentatives."
+    if "Timeout" in exc_name or isinstance(exc, TimeoutError) or "timed out" in exc_str.lower():
+        return f"⚠️ Délai d'attente dépassé lors de l'appel au serveur IA (timeout) : {exc_str[:140]}"
+    return f"{exc_name}: {exc_str[:180]}"
+
+
 def evaluate_similitude(
     amendement_enrichi: dict[str, Any],
     contexte: Any = None,
@@ -670,18 +968,21 @@ def evaluate_similitude(
     prompt_utilisateur = generate_classification_prompt(
         amendement_enrichi, contexte, texte_loi_reference=texte_loi_reference
     )
+    effective_api_key = _resolve_effective_api_key(api_key, purpose="llm") or "local-key"
+    raw_endpoint = llm_endpoint if (llm_endpoint and str(llm_endpoint).strip()) else get_gpu_endpoint()
 
     try:
         # Import paresseux : cohérent avec api/index.py, évite de faire échouer
         # le build serverless si la dépendance manque au moment du bundling.
         from openai import OpenAI
 
-        effective_endpoint = normalize_openai_base_url(llm_endpoint)
+        effective_endpoint = normalize_openai_base_url(raw_endpoint)
         local_mode = is_local_endpoint(effective_endpoint)
         effective_timeout = max(float(timeout), DEFAULT_TIMEOUT) if local_mode else timeout
         effective_max_tokens = max(int(max_tokens), 2048) if local_mode else max_tokens
-        client = OpenAI(base_url=effective_endpoint, api_key=api_key, timeout=effective_timeout)
-        reponse = client.chat.completions.create(
+        client = OpenAI(base_url=effective_endpoint, api_key=effective_api_key, timeout=effective_timeout)
+        reponse = _create_chat_completion_with_retry(
+            client,
             model=model,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -699,13 +1000,7 @@ def evaluate_similitude(
     except ImportError:
         return _repli_nouveau("bibliothèque openai indisponible")
     except Exception as exc:
-        exc_str = sanitize_log_message(str(exc), api_key)
-        exc_name = type(exc).__name__
-        if "AuthenticationError" in exc_name or "401" in exc_str or "Invalid API Key" in exc_str or "invalid_api_key" in exc_str:
-            return _repli_nouveau("⚠️ Clé API invalide ou expirée. Veuillez vérifier et mettre à jour votre clé dans les Réglages IA.")
-        # Couvre APITimeoutError, APIConnectionError (LM Studio éteint, CORS,
-        # pare-feu), erreurs HTTP, réponses inattendues du serveur local.
-        return _repli_nouveau(f"{exc_name}: {exc_str[:180]}")
+        return _repli_nouveau(_format_llm_error_message(exc, effective_api_key))
 
     # ── Parsing ──
     try:
@@ -806,15 +1101,19 @@ def resumer_amendement(
     if expose_sommaire:
         parties.append("Exposé sommaire de l'auteur :\n" + _tronquer_intelligemment(expose_sommaire, MAX_EXPOSE_CHARS))
 
+    effective_api_key = _resolve_effective_api_key(api_key, purpose="llm") or "local-key"
+    raw_endpoint = llm_endpoint if (llm_endpoint and str(llm_endpoint).strip()) else get_gpu_endpoint()
+
     try:
         from openai import OpenAI
 
-        effective_endpoint = normalize_openai_base_url(llm_endpoint)
+        effective_endpoint = normalize_openai_base_url(raw_endpoint)
         local_mode = is_local_endpoint(effective_endpoint)
         effective_timeout = max(float(timeout), DEFAULT_TIMEOUT) if local_mode else timeout
         effective_max_tokens = 2048 if local_mode else (700 if _options_modele(model) else 200)
-        client = OpenAI(base_url=effective_endpoint, api_key=api_key, timeout=effective_timeout)
-        reponse = client.chat.completions.create(
+        client = OpenAI(base_url=effective_endpoint, api_key=effective_api_key, timeout=effective_timeout)
+        reponse = _create_chat_completion_with_retry(
+            client,
             model=model,
             messages=[
                 {"role": "system", "content": RESUME_SYSTEM_PROMPT},
@@ -833,17 +1132,27 @@ def resumer_amendement(
     except ValueError as exc:
         # Adresse refusée par validate_endpoint_url (ex. « IA locale » demandée
         # depuis la démo en ligne) : message explicite pour l'utilisateur.
-        raise RuntimeError(sanitize_log_message(str(exc), api_key)) from None
+        raise RuntimeError(sanitize_log_message(str(exc), effective_api_key)) from None
     except Exception as exc:
-        exc_str = sanitize_log_message(str(exc), api_key)
-        if "AuthenticationError" in type(exc).__name__ or "401" in exc_str or "invalid_api_key" in exc_str:
+        exc_str = sanitize_log_message(str(exc), effective_api_key)
+        exc_name = type(exc).__name__
+        status = _extract_http_status_code(exc)
+        if status == 401 or "AuthenticationError" in exc_name or "invalid_api_key" in exc_str:
             raise RuntimeError("Clé API invalide ou expirée. Vérifiez les Réglages IA.") from None
-        if "Connection" in type(exc).__name__:
+        if status == 403 or "PermissionDeniedError" in exc_name:
+            raise RuntimeError("Accès refusé par le serveur IA (HTTP 403). Vérifiez votre clé API.") from None
+        if status == 429 or "RateLimitError" in exc_name:
+            raise RuntimeError("Serveur IA saturé ou quota dépassé (HTTP 429). Réessayez dans un instant.") from None
+        if status == 503 or "ServiceUnavailableError" in exc_name:
+            raise RuntimeError("Serveur IA temporairement indisponible (HTTP 503).") from None
+        if "Timeout" in exc_name or isinstance(exc, TimeoutError) or "timed out" in exc_str.lower():
+            raise RuntimeError("Délai d'attente dépassé auprès du serveur IA (timeout).") from None
+        if "Connection" in exc_name:
             raise RuntimeError(
                 "Serveur d'IA injoignable : vérifiez que LM Studio / Ollama est démarré, "
                 "ou choisissez « Groq (Démo) » dans les Réglages IA."
             ) from None
-        raise RuntimeError(f"IA indisponible ({type(exc).__name__}).") from None
+        raise RuntimeError(f"IA indisponible ({exc_name}).") from None
 
     if not resume:
         raise RuntimeError("Réponse vide de l'IA.")
