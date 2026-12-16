@@ -233,6 +233,7 @@ async def v2_rag_query(payload: RAGQueryRequest):
             min_score=payload.min_score,
             source_type=payload.source_type,
             doc_id=payload.doc_id,
+            try_remote_embedding=payload.try_remote_embedding,
         )
     except Exception as exc:
         logging.error(f"❌ Erreur /api/v2/rag/query : {exc}")

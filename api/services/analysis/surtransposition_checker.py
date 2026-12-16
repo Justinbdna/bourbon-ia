@@ -258,8 +258,11 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
 {{
   "status": "STRICT_TRANSPOSITION" | "NATIONAL_ADDITION" | "SURTRANSPOSITION_ALERT",
   "confidence": 0.85,
-  "delta_summary": "Explication claire et synthétique des écarts juridiques constatés."
+  "delta_summary": "Explication claire et synthétique en français des écarts juridiques constatés."
 }}
+
+CONTRAINTE DE LANGUE OBLIGATOIRE :
+Tous les champs textuels (`delta_summary`, explications et justifications) doivent impérativement être rédigés EXCLUSIVEMENT en français (jamais en anglais).
 """
         return prompt.strip()
 
@@ -289,7 +292,17 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
                 headers["Authorization"] = f"Bearer {effective_key}"
             chat_payload = {
                 "model": active_model,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Tu es un expert francophone en droit européen et légistique française. "
+                            "Réponds UNIQUEMENT par un objet JSON valide et rédige tous les champs textuels "
+                            "(notamment `delta_summary` et toute justification) EXCLUSIVEMENT en français."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
                 "temperature": 0.1,
                 "max_tokens": effective_max_tokens,
             }
@@ -333,7 +346,7 @@ Réponds EXCLUSIVEMENT par un objet JSON valide suivant exactement cette structu
             logger.warning(f"No valid JSON object found in LLM output: {e}")
             return None
         try:
-            data = json.loads(json_str)
+            data = json.loads(json_str, strict=False)
             # Ensure status maps to allowed Literal
             raw_status = str(data.get("status", "")).upper()
             if raw_status not in ["STRICT_TRANSPOSITION", "NATIONAL_ADDITION", "SURTRANSPOSITION_ALERT"]:

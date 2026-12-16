@@ -215,6 +215,7 @@ class RAGQueryRequest(BaseModel):
     min_score: float = Field(0.45, ge=0.0, le=1.0)
     source_type: Optional[str] = Field(None, max_length=100)
     doc_id: Optional[str] = Field(None, max_length=200)
+    try_remote_embedding: Optional[bool] = None
 
 
 # ──────────────────────────────────────────────────────────────────────────
