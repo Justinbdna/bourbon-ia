@@ -793,6 +793,65 @@ def _strip_reasoning_tags(contenu: str) -> str:
     return texte
 
 
+def _assainir_json_llm(texte: str) -> str:
+    """
+    Assainit les caractères de contrôle non échappés (ex. retours à la ligne
+    littéraux dans une valeur texte) et échappements parasites (ex. `\\'`)
+    fréquents chez les LLM locaux, sans jamais altérer un JSON déjà valide.
+    """
+    sortie: list[str] = []
+    dans_chaine = False
+    echappe = False
+
+    for car in texte:
+        if dans_chaine:
+            if echappe:
+                if car == "'":
+                    if sortie and sortie[-1] == "\\":
+                        sortie.pop()
+                    sortie.append("'")
+                elif car == "\n":
+                    sortie.append("n")
+                elif car == "\r":
+                    sortie.append("r")
+                elif car == "\t":
+                    sortie.append("t")
+                elif ord(car) < 0x20:
+                    if sortie and sortie[-1] == "\\":
+                        sortie.pop()
+                    sortie.append(f"\\u{ord(car):04x}")
+                else:
+                    sortie.append(car)
+                echappe = False
+            elif car == "\\":
+                sortie.append(car)
+                echappe = True
+            elif car == '"':
+                sortie.append(car)
+                dans_chaine = False
+            elif ord(car) < 0x20:
+                if car == "\n":
+                    sortie.append("\\n")
+                elif car == "\r":
+                    sortie.append("\\r")
+                elif car == "\t":
+                    sortie.append("\\t")
+                else:
+                    sortie.append(f"\\u{ord(car):04x}")
+            else:
+                sortie.append(car)
+        else:
+            if car == '"':
+                dans_chaine = True
+                sortie.append(car)
+            elif ord(car) < 0x20 and car not in ("\n", "\r", "\t"):
+                sortie.append(" ")
+            else:
+                sortie.append(car)
+
+    return "".join(sortie)
+
+
 def _extraire_json(contenu: str) -> str:
     """
     Isole l'objet JSON d'une réponse de modèle, y compris quand celui-ci
@@ -800,7 +859,8 @@ def _extraire_json(contenu: str) -> str:
 
     Stratégie : on retire les blocs `<think>` / `[THINK]` et les clôtures Markdown, puis on
     scanne les accolades en suivant l'état des chaînes de caractères, et on
-    retient le DERNIER objet complet et équilibré.
+    retient le DERNIER objet complet et équilibré, puis on assainit les
+    caractères de contrôle non échappés dans les chaînes.
 
     Pourquoi le dernier, et pas « du premier { au dernier } » : un modèle
     reasoning produit souvent des accolades dans son raisonnement (exemple de
@@ -843,7 +903,7 @@ def _extraire_json(contenu: str) -> str:
 
     if not objets:
         raise ValueError("Aucun objet JSON équilibré trouvé dans la réponse.")
-    return objets[-1]
+    return _assainir_json_llm(objets[-1])
 
 
 def _repli_nouveau(motif: str) -> LLMClassificationResponse:
@@ -1005,7 +1065,7 @@ def evaluate_similitude(
     # ── Parsing ──
     try:
         brut = _extraire_json(contenu)
-        donnees = json.loads(brut)
+        donnees = json.loads(brut, strict=False)
     except (ValueError, json.JSONDecodeError) as exc:
         logger.debug(f"Réponse brute non parsable : {contenu[:400]}")
         return _repli_nouveau(f"JSON illisible ({exc})")
@@ -1212,7 +1272,7 @@ if __name__ == "__main__":
         '"niveau_confiance":0.95}\n'
         "```"
     )
-    valide = LLMClassificationResponse(**json.loads(_extraire_json(bavard)))
+    valide = LLMClassificationResponse(**json.loads(_extraire_json(bavard), strict=False))
     print(f"2. Extraction CoT      : ✅ statut={valide.statut} "
           f"cible={valide.id_discussion_cible} confiance={valide.niveau_confiance}")
 

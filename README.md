@@ -5,7 +5,7 @@ Conçu lors du **Hackathon 2026 de l'Assemblée nationale** (Table S6, Hôtel de
 
 **[Démo en ligne](https://bourbon-ia.vercel.app/)** · **[Page officielle du Défi (Hackathon AN 2026)](https://hackathon2026.assemblee-nationale.fr/defis/de85f219-55ec-4ec4-94e0-ea61a4794dda)** · **[Présentation PDF](hackathon-an-2026/docs/bourbon.ia.pdf)** · **[Vidéo de démonstration](https://drive.google.com/file/d/1qQ96TeCVFPa59oXvuGqRI4gyOHlKo6OB/view?usp=sharing)**
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/) [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688)](https://fastapi.tiangolo.com/) [![React 19](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/) [![MCP](https://img.shields.io/badge/MCP-7%20outils-111827)](api/mcp_server.py) [![Docker Air-Gap](https://img.shields.io/badge/Docker-Air--Gap-2496ED)](docker/Dockerfile) [![Pytest](https://img.shields.io/badge/Pytest-211%20tests-22C55E)](tests) [![Vitest](https://img.shields.io/badge/Vitest-55%20tests-22C55E)](src/__tests__)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/) [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688)](https://fastapi.tiangolo.com/) [![React 19](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/) [![MCP](https://img.shields.io/badge/MCP-7%20outils-111827)](api/mcp_server.py) [![Docker Air-Gap](https://img.shields.io/badge/Docker-Air--Gap-2496ED)](docker/Dockerfile) [![Pytest](https://img.shields.io/badge/Pytest-214%20tests-22C55E)](tests) [![Vitest](https://img.shields.io/badge/Vitest-55%20tests-22C55E)](src/__tests__)
 
 ![Bourbon.IA — Assistant Législatif 100 % Local](hackathon-an-2026/images/cover.png)
 
@@ -121,7 +121,7 @@ bourbon-ia/
 ├── docs/                                 # ARCHITECTURE.md & DATA_MAPPING_TRICOTEUSES.md
 ├── docker/                               # Dockerfile multi-stage & docker-compose.yml (Air-Gap)
 ├── reports/                              # temoin_classification_golden.json (JOP 2030)
-├── tests/                                # 211 tests Pytest backend et intégration
+├── tests/                                # 214 tests Pytest backend et intégration
 ├── .env.example                          # Configuration par défaut (Air-Gap)
 ├── SECURITY.md                           # Modèle de menace, Air-Gap et anti-SSRF
 └── vercel.json                           # Configuration Vercel et en-têtes de sécurité
@@ -166,7 +166,7 @@ python3 api/mcp_server.py
 ### Suite de tests et qualité
 
 ```bash
-# Backend (211 tests Pytest)
+# Backend (214 tests Pytest)
 pytest -W error::DeprecationWarning
 
 # Frontend (55 tests Vitest), linter et build

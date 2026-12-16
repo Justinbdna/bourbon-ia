@@ -100,6 +100,32 @@ except ModuleNotFoundError:
 
 router = APIRouter(tags=["classification"])
 
+
+def _est_repli_llm(llm_data: Optional[dict[str, Any]]) -> bool:
+    """
+    Retourne True si le résultat LLM est issu d'un repli technique ou d'une
+    erreur transitoire (ex. JSON illisible, timeout) afin de ne jamais polluer
+    le cache pendant 3 600 s.
+    """
+    if not isinstance(llm_data, dict):
+        return True
+    statut = str(llm_data.get("statut") or "")
+    if statut == "Erreur IA":
+        return True
+    try:
+        confiance = float(llm_data.get("niveau_confiance", 0.0))
+    except (TypeError, ValueError):
+        return True
+    if confiance <= 0.0:
+        return True
+    if str(llm_data.get("alerte_couleur") or "").lower() == "gris" and confiance <= 0.0:
+        return True
+    analyse_pol = str(llm_data.get("analyse_politique") or "").lower()
+    analyse_int = str(llm_data.get("analyse_intention") or "")
+    if "repli technique" in analyse_pol or analyse_int.startswith("Analyse sémantique indisponible"):
+        return True
+    return False
+
 _DEFAULT_PREJAUNE_AMENDMENTS: list[dict] = [
     {
         "id": "AM-101",
@@ -329,13 +355,14 @@ async def v2_analyser(raw_request: Request, payload: V2AnalyzeRequest):
                                 texte_loi_reference=amend.texte_loi_reference,
                             )
                             llm_data = resultat.model_dump()
-                            save_classification(
-                                amend.amendement_uid,
-                                llm_data,
-                                context_key=cache_ctx,
-                                model=modele_llm(payload),
-                                candidats=candidats,
-                            )
+                            if not _est_repli_llm(llm_data):
+                                save_classification(
+                                    amend.amendement_uid,
+                                    llm_data,
+                                    context_key=cache_ctx,
+                                    model=modele_llm(payload),
+                                    candidats=candidats,
+                                )
                         except Exception as exc:
                             clean_exc = sanitize_log_message(str(exc), cle_llm)
                             logging.error(f"❌ LLM FAIL {amend.amendement_uid} : {clean_exc}")
@@ -555,13 +582,14 @@ async def v2_analyser_llm(payload: V2AnalyzeSingleRequest):
                             texte_loi_reference=target.texte_loi_reference,
                         )
                     llm_data = resultat.model_dump()
-                    save_classification(
-                        target.amendement_uid,
-                        llm_data,
-                        context_key=cache_ctx,
-                        model=modele_llm(payload),
-                        candidats=candidats,
-                    )
+                    if not _est_repli_llm(llm_data):
+                        save_classification(
+                            target.amendement_uid,
+                            llm_data,
+                            context_key=cache_ctx,
+                            model=modele_llm(payload),
+                            candidats=candidats,
+                        )
                 except Exception as exc:
                     clean_exc = sanitize_log_message(str(exc), cle_llm)
                     logging.error(f"❌ LLM FAIL {target.amendement_uid} : {clean_exc}")

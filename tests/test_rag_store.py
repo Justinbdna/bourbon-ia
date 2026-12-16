@@ -258,3 +258,85 @@ def test_mcp_rechercher_sources_rag_non_regression(tmp_path: Path):
     )
     assert miss["status"] == "no_source"
     assert miss["answer"] == STRICT_NO_SOURCE_MESSAGE
+
+
+def test_rag_query_endpoint_auto_embeddings_with_env_endpoint(tmp_path: Path, monkeypatch):
+    """Vérifie que POST /api/v2/rag/query active les embeddings auto ssi BOURBON_EMBEDDING_ENDPOINT est défini."""
+    import api.services.rag_store as rs
+
+    db_file = tmp_path / "auto_vec_api.db"
+    monkeypatch.setenv("BOURBON_DB_PATH", str(db_file))
+    monkeypatch.setenv("BOURBON_EMBEDDING_ENDPOINT", "http://127.0.0.1:1234/v1")
+    temp_store = PersistentRAGStore(db_path=db_file)
+    temp_store.ingest_chunk(
+        doc_id="DOC-HYB-1",
+        titre="Bourbon IA Assemblée nationale",
+        article_ref="Slide 1",
+        source_type="presentation",
+        chunk_text="Bourbon IA assiste les administrateurs de l'Assemblée nationale sur les amendements.",
+        embedding=[0.95, 0.05, 0.0],
+    )
+    monkeypatch.setattr(rs, "_DEFAULT_STORE", temp_store)
+
+    captured_urls: list[str] = []
+
+    class _FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"data": [{"index": 0, "embedding": [0.96, 0.04, 0.0]}]}
+
+    class _FakeClient:
+        def __init__(self, timeout=5.0):
+            self.timeout = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            captured_urls.append(url)
+            return _FakeResp()
+
+    monkeypatch.setattr(rs.httpx, "Client", _FakeClient)
+
+    client = TestClient(app)
+
+    # 1. Sans try_remote_embedding dans le payload : auto-activé via BOURBON_EMBEDDING_ENDPOINT -> vec_score > 0
+    res_auto = client.post(
+        "/api/v2/rag/query",
+        json={"question": "Bourbon IA amendements Assemblée nationale", "min_score": 0.45},
+    )
+    assert res_auto.status_code == 200
+    body_auto = res_auto.json()
+    assert body_auto["status"] == "ok"
+    assert body_auto["results"][0]["doc_id"] == "DOC-HYB-1"
+    assert body_auto["results"][0]["vec_score"] > 0.9
+    assert body_auto["results"][0]["rrf_score"] > 0.02
+    assert len(captured_urls) == 1
+    assert captured_urls[0].endswith("/embeddings")
+
+    # 2. Avec try_remote_embedding=False explicite : pas d'appel embeddings
+    res_off = client.post(
+        "/api/v2/rag/query",
+        json={
+            "question": "Bourbon IA amendements Assemblée nationale",
+            "min_score": 0.45,
+            "try_remote_embedding": False,
+        },
+    )
+    assert res_off.status_code == 200
+    assert res_off.json()["results"][0]["vec_score"] == 0.0
+    assert len(captured_urls) == 1
+
+    # 3. Sans BOURBON_EMBEDDING_ENDPOINT : désactivé par défaut -> zéro appel réseau
+    monkeypatch.delenv("BOURBON_EMBEDDING_ENDPOINT", raising=False)
+    res_no_env = client.post(
+        "/api/v2/rag/query",
+        json={"question": "Bourbon IA amendements Assemblée nationale", "min_score": 0.45},
+    )
+    assert res_no_env.status_code == 200
+    assert res_no_env.json()["results"][0]["vec_score"] == 0.0
+    assert len(captured_urls) == 1

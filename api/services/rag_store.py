@@ -306,6 +306,7 @@ class PersistentRAGStore:
             resolved_path = resolve_sqlite_db_path()
         self.db_path = resolved_path
 
+        self._init_embedding_endpoint = embedding_endpoint
         explicit_endpoint = embedding_endpoint or get_embedding_endpoint()
         if explicit_endpoint:
             self.embedding_endpoint = validate_endpoint_url(explicit_endpoint)
@@ -478,7 +479,16 @@ class PersistentRAGStore:
         if not texts:
             return []
         results: list[list[float]] = [[] for _ in texts]
-        if not self.embedding_endpoint:
+        active_endpoint = self.embedding_endpoint
+        if not self._init_embedding_endpoint:
+            env_endpoint = get_embedding_endpoint()
+            if env_endpoint:
+                try:
+                    active_endpoint = validate_endpoint_url(env_endpoint)
+                except Exception as exc:
+                    logger.debug(f"Endpoint embeddings invalide ({exc}) -> repli lexical actif.")
+                    return results
+        if not active_endpoint:
             return results
 
         indexed_inputs: list[tuple[int, str]] = []
@@ -489,7 +499,7 @@ class PersistentRAGStore:
         if not indexed_inputs:
             return results
 
-        base = self.embedding_endpoint.rstrip("/")
+        base = active_endpoint.rstrip("/")
         url = f"{base}/embeddings" if base.endswith("/v1") else f"{base}/v1/embeddings"
         try:
             validate_endpoint_url(url)
@@ -944,7 +954,7 @@ class PersistentRAGStore:
         min_score: float = 0.45,
         source_type: Optional[str] = None,
         doc_id: Optional[str] = None,
-        try_remote_embedding: bool = False,
+        try_remote_embedding: Optional[bool] = None,
     ) -> dict[str, Any]:
         """
         Recherche hybride (FTS5/BM25 + Cosinus vectoriel + fusion RRF k=60 + reranker optionnel)
@@ -1015,8 +1025,13 @@ class PersistentRAGStore:
             return empty_res
 
         lex_scores = _compute_lexical_scores(clean_q, rows)
+        effective_try_remote = (
+            bool(try_remote_embedding)
+            if try_remote_embedding is not None
+            else bool(get_embedding_endpoint())
+        )
         query_vec: list[float] = []
-        if try_remote_embedding:
+        if effective_try_remote:
             q_input = (
                 f"query: {clean_q}"
                 if self._uses_e5_or_mdenseon_prefix() and not clean_q.lower().startswith("query: ")
@@ -1221,6 +1236,7 @@ def query_rag(
     source_type: Optional[str] = None,
     doc_id: Optional[str] = None,
     store: Optional[PersistentRAGStore] = None,
+    try_remote_embedding: Optional[bool] = None,
 ) -> dict[str, Any]:
     """
     Fonction principale de recherche RAG sourcée avec seuil de confiance strict (`min_score=0.45`).
@@ -1233,4 +1249,5 @@ def query_rag(
         min_score=min_score,
         source_type=source_type,
         doc_id=doc_id,
+        try_remote_embedding=try_remote_embedding,
     )
