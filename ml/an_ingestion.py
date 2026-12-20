@@ -213,7 +213,7 @@ def _iter_json_objects(source: SourceLike) -> Iterator[Any]:
                 if member.endswith("/") or not (lower.endswith(".json") or lower.endswith(".jsonl")):
                     continue
                 with zf.open(member, "r") as fh:
-                    raw_text = fh.read().decode("utf-8", errors="replace")
+                    raw_text = fh.read().decode("utf-8-sig", errors="replace")
                 if lower.endswith(".jsonl"):
                     for line in raw_text.splitlines():
                         line = line.strip()
@@ -224,7 +224,7 @@ def _iter_json_objects(source: SourceLike) -> Iterator[Any]:
         return
 
     if suffix == ".jsonl":
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
+        with path.open("r", encoding="utf-8-sig", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if line:
@@ -232,7 +232,7 @@ def _iter_json_objects(source: SourceLike) -> Iterator[Any]:
         return
 
     if suffix == ".json":
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
+        with path.open("r", encoding="utf-8-sig", errors="replace") as fh:
             yield json.load(fh)
 
 

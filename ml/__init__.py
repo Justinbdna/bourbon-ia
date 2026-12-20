@@ -20,7 +20,6 @@ from ml.metrics import (
     precision_at_recall,
     recall_at_precision,
 )
-from ml.pipeline import run_dataset_pipeline
 from ml.schema import AmendementRecord, AuditCensureReport, DedupStats, DossierInfo, TaskMetrics, TexteInfo
 from ml.splitting import (
     split_train_val_test,
@@ -28,6 +27,14 @@ from ml.splitting import (
     temporal_dossier_split,
     verify_no_dossier_leakage,
 )
+
+
+def __getattr__(name: str):
+    if name == "run_dataset_pipeline":
+        from ml.pipeline import run_dataset_pipeline
+
+        return run_dataset_pipeline
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "AmendementRecord",
