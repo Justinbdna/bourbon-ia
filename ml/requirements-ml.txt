@@ -1,0 +1,13 @@
+"""Dépendances ML isolées pour le futur entraînement GPU V3 (serveur école).
+
+Ne jamais ajouter ces paquets dans `requirements.txt` à la racine afin de
+préserver la compatibilité Vercel Serverless et Docker Air-Gap léger.
+Le pipeline dataset Open Data AN (`ml/pipeline.py`) fonctionne sans ce fichier.
+"""
+torch>=2.3.0
+transformers>=4.44.0
+datasets>=2.20.0
+scikit-learn>=1.5.0
+scipy>=1.13.0
+onnxruntime>=1.19.0
+optimum[onnxruntime]>=1.22.0
